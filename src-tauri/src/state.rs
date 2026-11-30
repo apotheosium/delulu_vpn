@@ -13,6 +13,37 @@ use delulu_core::store::Store;
 /// Keyring service under which all delulu secrets are stored.
 pub const KEYRING_SERVICE: &str = "org.delulu.vpn";
 
+/// Settings key holding the profile the tunnel should use by default.
+pub const ACTIVE_PROFILE_KEY: &str = "active_profile_id";
+
+/// Read the active profile id from the store. Empty means "no active profile".
+pub fn active_profile_id(store: &Store) -> Option<String> {
+    store
+        .get_setting(ACTIVE_PROFILE_KEY)
+        .ok()
+        .flatten()
+        .filter(|id| !id.is_empty())
+}
+
+/// Persist the active profile, rejecting ids that do not exist. `None` clears it.
+pub fn set_active_profile(store: &Store, id: Option<&str>) -> Result<(), String> {
+    let id = id.map(str::trim).filter(|id| !id.is_empty());
+    match id {
+        Some(id) => {
+            let exists = store.profile(id).map_err(|err| err.to_string())?.is_some();
+            if !exists {
+                return Err(format!("profile `{id}` not found"));
+            }
+            store
+                .set_setting(ACTIVE_PROFILE_KEY, id)
+                .map_err(|err| err.to_string())
+        }
+        None => store
+            .set_setting(ACTIVE_PROFILE_KEY, "")
+            .map_err(|err| err.to_string()),
+    }
+}
+
 /// State managed by Tauri and injected into commands.
 pub struct AppState {
     /// SQLite database shared with the daemon.

@@ -8,33 +8,34 @@ import {
   testRule,
   type Action,
   type MatchType,
+  type Profile,
   type Rule,
 } from "../lib/api";
+import { actionLabel, matchTypeLabel, t } from "../i18n";
 
 interface Props {
+  profiles: Profile[];
+  activeId: string | null;
   onError: (message: string | null) => void;
 }
 
-const MATCH_TYPES: Array<{ value: MatchType; label: string }> = [
-  { value: "domain", label: "Domain (exact)" },
-  { value: "suffix", label: "Domain suffix" },
-  { value: "keyword", label: "Domain keyword" },
-  { value: "regex", label: "Domain regex" },
-  { value: "ip_cidr", label: "IP CIDR" },
-  { value: "port", label: "Port" },
-  { value: "process", label: "Process name" },
-  { value: "rule_set", label: "Rule set" },
+const MATCH_TYPES: MatchType[] = [
+  "domain",
+  "suffix",
+  "keyword",
+  "regex",
+  "ip_cidr",
+  "port",
+  "process",
+  "rule_set",
 ];
 
-const ACTIONS: Array<{ value: Action; label: string }> = [
-  { value: "proxy", label: "Proxy" },
-  { value: "direct", label: "Direct" },
-  { value: "block", label: "Block" },
-];
+const ACTIONS: Action[] = ["proxy", "direct", "block"];
 
-export function Rules({ onError }: Props) {
+export function Rules({ profiles, activeId, onError }: Props) {
   const [rules, setRules] = useState<Rule[]>([]);
   const [loading, setLoading] = useState(true);
+  const [scope, setScope] = useState<string | null>(null);
   const [matchType, setMatchType] = useState<MatchType>("suffix");
   const [value, setValue] = useState("");
   const [action, setAction] = useState<Action>("direct");
@@ -46,17 +47,30 @@ export function Rules({ onError }: Props) {
 
   const reload = useCallback(async () => {
     try {
-      setRules(await listRules());
+      setRules(await listRules(scope));
     } catch (error) {
       onError(errorText(error));
     } finally {
       setLoading(false);
     }
-  }, [onError]);
+  }, [onError, scope]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  useEffect(() => {
+    setTestResult(undefined);
+  }, [scope]);
+
+  const profileName = (id: string) =>
+    profiles.find((profile) => profile.id === id)?.name ??
+    t("rules.scope.unknownProfile");
+
+  const scopeLabel =
+    scope === null
+      ? t("rules.scope.global")
+      : t("rules.scope.only", { name: profileName(scope) });
 
   const patch = async (rule: Rule, changes: Partial<Rule>) => {
     onError(null);
@@ -71,6 +85,8 @@ export function Rules({ onError }: Props) {
   const move = async (index: number, offset: number) => {
     const target = index + offset;
     if (target < 0 || target >= rules.length) return;
+    // Do not move a rule across the profile/global boundary.
+    if (rules[index].profile_id !== rules[target].profile_id) return;
     const ids = rules.map((rule) => rule.id);
     const moved = ids[index];
     ids[index] = ids[target];
@@ -85,7 +101,8 @@ export function Rules({ onError }: Props) {
   };
 
   const remove = async (rule: Rule) => {
-    if (!window.confirm(`Delete rule “${rule.match_value}”?`)) return;
+    if (!window.confirm(t("rules.delete.confirm", { value: rule.match_value })))
+      return;
     onError(null);
     try {
       await deleteRule(rule.id);
@@ -102,7 +119,7 @@ export function Rules({ onError }: Props) {
     try {
       await saveRule({
         id: "",
-        profile_id: null,
+        profile_id: scope,
         position: 0,
         enabled: true,
         match_type: matchType,
@@ -125,7 +142,11 @@ export function Rules({ onError }: Props) {
     onError(null);
     try {
       setTestResult(
-        await testRule(testDomain.trim(), testProcess.trim() || null),
+        await testRule(
+          testDomain.trim(),
+          testProcess.trim() || null,
+          scope,
+        ),
       );
     } catch (error) {
       setTestResult(undefined);
@@ -135,13 +156,44 @@ export function Rules({ onError }: Props) {
 
   return (
     <section className="panel" aria-labelledby="rules-title">
-      <h2 id="rules-title">Rules</h2>
-      <p className="muted small">
-        Evaluated top to bottom, first match wins. Built-in presets can be
-        disabled but not deleted.
-      </p>
+      <h2 id="rules-title">{t("rules.title")}</h2>
+      <p className="muted small">{t("rules.intro")}</p>
+      <p className="muted small">{t("rules.scope.priority")}</p>
 
-      {loading ? <p className="muted">Loading rules…</p> : null}
+      <div
+        className="scope-switch"
+        role="group"
+        aria-label={t("rules.scope.aria")}
+      >
+        <button
+          type="button"
+          className={`scope-chip ${scope === null ? "scope-chip-active" : ""}`}
+          onClick={() => setScope(null)}
+          aria-pressed={scope === null}
+        >
+          {t("rules.scope.global")}
+        </button>
+        {profiles.map((profile) => (
+          <button
+            key={profile.id}
+            type="button"
+            className={`scope-chip ${
+              scope === profile.id ? "scope-chip-active" : ""
+            } ${profile.id === activeId ? "scope-chip-active-profile" : ""}`}
+            onClick={() => setScope(profile.id)}
+            aria-pressed={scope === profile.id}
+            title={
+              profile.id === activeId
+                ? t("dashboard.profiles.active")
+                : undefined
+            }
+          >
+            {profile.name}
+          </button>
+        ))}
+      </div>
+
+      {loading ? <p className="muted">{t("rules.loading")}</p> : null}
 
       <ol className="rule-list">
         {rules.map((rule, index) => (
@@ -153,13 +205,24 @@ export function Rules({ onError }: Props) {
               type="checkbox"
               checked={rule.enabled}
               onChange={() => void patch(rule, { enabled: !rule.enabled })}
-              aria-label={`Enable rule ${rule.match_value}`}
+              aria-label={t("rules.enable.aria", { value: rule.match_value })}
             />
             <div className="rule-main">
               <div className="rule-line">
-                <span className="rule-type">{rule.match_type}</span>
+                <span className="rule-type">
+                  {matchTypeLabel(rule.match_type)}
+                </span>
                 <code className="rule-value">{rule.match_value}</code>
-                {rule.system ? <span className="tag">preset</span> : null}
+                {rule.system ? (
+                  <span className="tag">{t("rules.preset")}</span>
+                ) : null}
+                <span className="tag tag-scope">
+                  {rule.profile_id === null
+                    ? t("rules.scope.global.badge")
+                    : t("rules.scope.only", {
+                        name: profileName(rule.profile_id),
+                      })}
+                </span>
               </div>
               {rule.note ? <span className="muted small">{rule.note}</span> : null}
             </div>
@@ -168,11 +231,11 @@ export function Rules({ onError }: Props) {
               onChange={(event) =>
                 void patch(rule, { action: event.target.value as Action })
               }
-              aria-label={`Action for rule ${rule.match_value}`}
+              aria-label={t("rules.action.aria", { value: rule.match_value })}
             >
               {ACTIONS.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
+                <option key={item} value={item}>
+                  {actionLabel(item)}
                 </option>
               ))}
             </select>
@@ -182,7 +245,7 @@ export function Rules({ onError }: Props) {
                 className="icon-button"
                 onClick={() => void move(index, -1)}
                 disabled={index === 0}
-                aria-label="Move rule up"
+                aria-label={t("rules.moveUp.aria")}
               >
                 ↑
               </button>
@@ -191,20 +254,22 @@ export function Rules({ onError }: Props) {
                 className="icon-button"
                 onClick={() => void move(index, 1)}
                 disabled={index === rules.length - 1}
-                aria-label="Move rule down"
+                aria-label={t("rules.moveDown.aria")}
               >
                 ↓
               </button>
-              <button
-                type="button"
-                className="icon-button danger"
-                onClick={() => void remove(rule)}
-                disabled={rule.system}
-                aria-label="Delete rule"
-                title={rule.system ? "Preset rules cannot be deleted" : undefined}
-              >
-                ×
-              </button>
+              {rule.system ? (
+                <span className="rule-locked">{t("rules.systemLocked")}</span>
+              ) : (
+                <button
+                  type="button"
+                  className="icon-button danger"
+                  onClick={() => void remove(rule)}
+                  aria-label={t("rules.delete.aria")}
+                >
+                  ×
+                </button>
+              )}
             </div>
           </li>
         ))}
@@ -212,20 +277,20 @@ export function Rules({ onError }: Props) {
 
       <form className="add-rule" onSubmit={add}>
         <label className="field">
-          <span>Match type</span>
+          <span>{t("rules.matchType")}</span>
           <select
             value={matchType}
             onChange={(event) => setMatchType(event.target.value as MatchType)}
           >
             {MATCH_TYPES.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
+              <option key={item} value={item}>
+                {matchTypeLabel(item)}
               </option>
             ))}
           </select>
         </label>
         <label className="field grow">
-          <span>Value</span>
+          <span>{t("rules.value")}</span>
           <input
             value={value}
             onChange={(event) => setValue(event.target.value)}
@@ -234,26 +299,29 @@ export function Rules({ onError }: Props) {
           />
         </label>
         <label className="field">
-          <span>Action</span>
+          <span>{t("rules.action")}</span>
           <select
             value={action}
             onChange={(event) => setAction(event.target.value as Action)}
           >
             {ACTIONS.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
+              <option key={item} value={item}>
+                {actionLabel(item)}
               </option>
             ))}
           </select>
         </label>
         <button type="submit" className="button" disabled={!value.trim()}>
-          Add rule
+          {t("rules.add")}
         </button>
       </form>
+      <p className="muted small">
+        {t("rules.add.scope", { scope: scopeLabel })}
+      </p>
 
       <form className="test-rule" onSubmit={runTest}>
         <label className="field grow">
-          <span>Test a domain</span>
+          <span>{t("rules.test.domain")}</span>
           <input
             value={testDomain}
             onChange={(event) => setTestDomain(event.target.value)}
@@ -262,7 +330,7 @@ export function Rules({ onError }: Props) {
           />
         </label>
         <label className="field">
-          <span>Process (optional)</span>
+          <span>{t("rules.test.process")}</span>
           <input
             value={testProcess}
             onChange={(event) => setTestProcess(event.target.value)}
@@ -271,23 +339,21 @@ export function Rules({ onError }: Props) {
           />
         </label>
         <button type="submit" className="button" disabled={!testDomain.trim()}>
-          Test
+          {t("rules.test.submit")}
         </button>
       </form>
       {testResult === null ? (
-        <p className="muted small">No enabled rule matches locally.</p>
+        <p className="muted small">{t("rules.test.noMatch")}</p>
       ) : null}
       {testResult ? (
         <p className="small">
-          Matches <code>{testResult.match_type}</code>{" "}
-          <code>{testResult.match_value}</code> → <strong>{testResult.action}</strong>
+          {t("rules.test.match")}{" "}
+          <code>{matchTypeLabel(testResult.match_type)}</code>{" "}
+          <code>{testResult.match_value}</code> →{" "}
+          <strong>{actionLabel(testResult.action)}</strong>
         </p>
       ) : null}
-      <p className="muted small">
-        Local matching covers exact domains, suffixes, keywords and process
-        names. Regex, CIDR, port and rule-set rules are skipped here because
-        they are evaluated by sing-box, not by the UI.
-      </p>
+      <p className="muted small">{t("rules.test.note")}</p>
     </section>
   );
 }

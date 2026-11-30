@@ -1,55 +1,55 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   connect,
+  deleteProfile,
   disconnect,
   errorText,
   importProfile,
   previewConfig,
+  renameProfile,
+  setActiveProfile,
   type Profile,
   type Status,
 } from "../lib/api";
+import { stateLabel, t } from "../i18n";
 
 interface Props {
   status: Status | null;
   profiles: Profile[];
-  selectedId: string | null;
-  onSelect: (id: string) => void;
+  activeId: string | null;
   killSwitch: boolean;
   onKillSwitch: (enabled: boolean) => void;
   onRefresh: () => Promise<void>;
   onError: (message: string | null) => void;
 }
 
-const STATE_LABELS: Record<string, string> = {
-  disconnected: "Disconnected",
-  connecting: "Connecting…",
-  connected: "Connected",
-  stopping: "Stopping…",
-  error: "Error",
-};
-
 export function Dashboard({
   status,
   profiles,
-  selectedId,
-  onSelect,
+  activeId,
   killSwitch,
   onKillSwitch,
   onRefresh,
   onError,
 }: Props) {
   const [link, setLink] = useState("");
+  const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
   const state = status?.state ?? "disconnected";
-  const active = state === "connected" || state === "connecting";
-  const selected = profiles.find((profile) => profile.id === selectedId) ?? null;
+  const connected = state === "connected" || state === "connecting";
+  const selected = profiles.find((profile) => profile.id === activeId) ?? null;
+
+  useEffect(() => {
+    setPreview(null);
+    setPreviewError(null);
+  }, [activeId]);
 
   const toggle = async () => {
     onError(null);
-    if (active) {
+    if (connected) {
       setBusy(true);
       try {
         await disconnect();
@@ -61,13 +61,13 @@ export function Dashboard({
       }
       return;
     }
-    if (!selectedId) {
-      onError("Import a profile first.");
+    if (!activeId) {
+      onError(t("dashboard.error.noProfile"));
       return;
     }
     setBusy(true);
     try {
-      await connect(selectedId, killSwitch);
+      await connect(activeId, killSwitch);
       await onRefresh();
     } catch (error) {
       onError(errorText(error));
@@ -82,9 +82,10 @@ export function Dashboard({
     if (!link.trim()) return;
     setBusy(true);
     try {
-      const profile = await importProfile(link.trim());
+      const profile = await importProfile(link.trim(), name.trim() || null);
       setLink("");
-      onSelect(profile.id);
+      setName("");
+      await setActiveProfile(profile.id);
       await onRefresh();
     } catch (error) {
       onError(errorText(error));
@@ -93,11 +94,49 @@ export function Dashboard({
     }
   };
 
+  const activate = async (id: string) => {
+    if (id === activeId) return;
+    onError(null);
+    try {
+      await setActiveProfile(id);
+      await onRefresh();
+    } catch (error) {
+      onError(errorText(error));
+    }
+  };
+
+  const rename = async (profile: Profile) => {
+    const next = window.prompt(
+      t("dashboard.profiles.rename.prompt", { name: profile.name }),
+      profile.name,
+    );
+    if (next === null || !next.trim()) return;
+    onError(null);
+    try {
+      await renameProfile(profile.id, next);
+      await onRefresh();
+    } catch (error) {
+      onError(errorText(error));
+    }
+  };
+
+  const remove = async (profile: Profile) => {
+    if (!window.confirm(t("dashboard.profiles.delete.confirm", { name: profile.name })))
+      return;
+    onError(null);
+    try {
+      await deleteProfile(profile.id);
+      await onRefresh();
+    } catch (error) {
+      onError(errorText(error));
+    }
+  };
+
   const loadPreview = async () => {
-    if (!selectedId) return;
+    if (!activeId) return;
     setPreviewError(null);
     try {
-      setPreview(await previewConfig(selectedId));
+      setPreview(await previewConfig(activeId));
     } catch (error) {
       setPreview(null);
       setPreviewError(errorText(error));
@@ -106,7 +145,7 @@ export function Dashboard({
 
   return (
     <section className="panel" aria-labelledby="dashboard-title">
-      <h2 id="dashboard-title">Dashboard</h2>
+      <h2 id="dashboard-title">{t("dashboard.title")}</h2>
 
       <div className="status-row">
         <span
@@ -114,13 +153,20 @@ export function Dashboard({
           role="status"
           aria-live="polite"
         >
-          {STATE_LABELS[state] ?? state}
+          {stateLabel(state)}
         </span>
+        {selected ? (
+          <span className="muted small">
+            {t("dashboard.activeProfile", { name: selected.name })}
+          </span>
+        ) : null}
         {status && status.pid > 0 ? (
           <span className="muted small">
-            pid {status.pid}
+            {t("dashboard.pid", { pid: status.pid })}
             {status.since > 0
-              ? ` · since ${new Date(status.since * 1000).toLocaleTimeString()}`
+              ? t("dashboard.since", {
+                  time: new Date(status.since * 1000).toLocaleTimeString(),
+                })
               : ""}
           </span>
         ) : null}
@@ -132,63 +178,105 @@ export function Dashboard({
 
       <button
         type="button"
-        className={`toggle ${active ? "toggle-on" : ""}`}
+        className={`toggle ${connected ? "toggle-on" : ""}`}
         onClick={toggle}
-        disabled={busy || (!active && !selectedId)}
-        aria-pressed={active}
-        aria-label={active ? "Disconnect from the VPN" : "Connect to the VPN"}
+        disabled={busy || (!connected && profiles.length === 0)}
+        aria-pressed={connected}
+        aria-label={
+          connected ? t("dashboard.disconnect.aria") : t("dashboard.connect.aria")
+        }
       >
         <span className="toggle-dot" aria-hidden="true" />
-        {active ? "Disconnect" : "Connect"}
+        {connected ? t("dashboard.disconnect") : t("dashboard.connect")}
       </button>
-
-      <div className="grid-two">
-        <label className="field">
-          <span>Profile</span>
-          <select
-            value={selectedId ?? ""}
-            onChange={(event) => {
-              onSelect(event.target.value);
-              setPreview(null);
-            }}
-            disabled={profiles.length === 0}
-          >
-            {profiles.length === 0 ? (
-              <option value="">No profiles yet</option>
-            ) : null}
-            {profiles.map((profile) => (
-              <option key={profile.id} value={profile.id}>
-                {profile.name} — {profile.host}:{profile.port}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="checkbox-field">
-          <input
-            type="checkbox"
-            checked={killSwitch}
-            onChange={(event) => onKillSwitch(event.target.checked)}
-          />
-          <span>
-            Kill switch
-            <small className="muted">
-              Block traffic if the tunnel drops (nftables)
-            </small>
-          </span>
-        </label>
-      </div>
-
-      {selected ? (
-        <p className="muted small">
-          SNI {selected.sni} · Reality key {selected.public_key.slice(0, 8)}… ·
-          transport tcp
-        </p>
+      {profiles.length === 0 ? (
+        <p className="muted small toggle-hint">{t("dashboard.connect.hint")}</p>
       ) : null}
+
+      <label className="checkbox-field kill-switch">
+        <input
+          type="checkbox"
+          checked={killSwitch}
+          onChange={(event) => onKillSwitch(event.target.checked)}
+        />
+        <span>
+          {t("dashboard.killSwitch")}
+          <small className="muted">{t("dashboard.killSwitch.hint")}</small>
+        </span>
+      </label>
+
+      <div className="profiles-block">
+        <div className="profiles-head">
+          <h3>{t("dashboard.profiles.title")}</h3>
+          <span className="muted small">{t("dashboard.profiles.hint")}</span>
+        </div>
+        {profiles.length === 0 ? (
+          <p className="muted small">{t("dashboard.profiles.empty")}</p>
+        ) : (
+          <ul className="profile-list">
+            {profiles.map((profile) => {
+              const isActive = profile.id === activeId;
+              return (
+                <li
+                  key={profile.id}
+                  className={`profile-card ${isActive ? "profile-card-active" : ""}`}
+                >
+                  <button
+                    type="button"
+                    className="profile-select"
+                    onClick={() => void activate(profile.id)}
+                    aria-pressed={isActive}
+                  >
+                    <span className="profile-name">{profile.name}</span>
+                    <span className="muted small">
+                      {profile.host}:{profile.port}
+                    </span>
+                  </button>
+                  {isActive ? (
+                    <span className="tag">{t("dashboard.profiles.active")}</span>
+                  ) : null}
+                  <div className="profile-actions">
+                    <button
+                      type="button"
+                      className="icon-button"
+                      onClick={() => void rename(profile)}
+                      aria-label={t("dashboard.profiles.rename.aria", {
+                        name: profile.name,
+                      })}
+                      title={t("dashboard.profiles.rename.title")}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button danger"
+                      onClick={() => void remove(profile)}
+                      aria-label={t("dashboard.profiles.delete.aria", {
+                        name: profile.name,
+                      })}
+                      title={t("dashboard.profiles.delete.title")}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {selected ? (
+          <p className="muted small">
+            {t("dashboard.profile.meta", {
+              sni: selected.sni,
+              key: selected.public_key.slice(0, 8),
+            })}
+          </p>
+        ) : null}
+      </div>
 
       <form className="import-form" onSubmit={submitLink}>
         <label className="field">
-          <span>Add profile from vless:// link</span>
+          <span>{t("dashboard.import.label")}</span>
           <textarea
             value={link}
             onChange={(event) => setLink(event.target.value)}
@@ -197,8 +285,18 @@ export function Dashboard({
             spellCheck={false}
           />
         </label>
+        <label className="field">
+          <span>{t("dashboard.import.name")}</span>
+          <input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder={t("dashboard.import.name.placeholder")}
+            maxLength={64}
+            spellCheck={false}
+          />
+        </label>
         <button type="submit" className="button" disabled={busy || !link.trim()}>
-          Import profile
+          {t("dashboard.import.submit")}
         </button>
       </form>
 
@@ -210,12 +308,13 @@ export function Dashboard({
           }
         }}
       >
-        <summary>Redacted sing-box config</summary>
+        <summary>{t("dashboard.preview.summary")}</summary>
         {previewError ? <p className="inline-error">{previewError}</p> : null}
-        <pre>{preview ?? "Loading…"}</pre>
+        <pre>{preview ?? t("dashboard.preview.loading")}</pre>
         <p className="muted small">
-          The VLESS UUID is replaced with <code>&lt;redacted&gt;</code>. This is
-          exactly what the daemon receives.
+          {t("dashboard.preview.note.before")}{" "}
+          <code>&lt;redacted&gt;</code>
+          {t("dashboard.preview.note.after")}
         </p>
       </details>
     </section>

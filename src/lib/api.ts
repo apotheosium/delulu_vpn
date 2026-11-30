@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { t } from "../i18n";
 
 /** Tunnel states reported by the daemon (`docs/ipc.md`). */
 export type TunnelState =
@@ -83,24 +84,40 @@ export const status = (): Promise<Status> => invoke<Status>("status");
 export const listProfiles = (): Promise<Profile[]> =>
   invoke<Profile[]>("list_profiles");
 
-export const importProfile = (link: string): Promise<Profile> =>
-  invoke<Profile>("import_profile", { link });
+export const importProfile = (
+  link: string,
+  name: string | null,
+): Promise<Profile> => invoke<Profile>("import_profile", { link, name });
+
+export const renameProfile = (id: string, name: string): Promise<Profile> =>
+  invoke<Profile>("rename_profile", { id, name });
 
 export const deleteProfile = (id: string): Promise<void> =>
   invoke<void>("delete_profile", { id });
 
+export const setActiveProfile = (
+  id: string | null,
+): Promise<Profile | null> =>
+  invoke<Profile | null>("set_active_profile", { id });
+
+export const activeProfile = (): Promise<Profile | null> =>
+  invoke<Profile | null>("active_profile");
+
 export const connect = (
-  profileId: string,
+  profileId: string | null,
   killSwitch: boolean,
 ): Promise<Status> =>
   invoke<Status>("connect", { profileId, killSwitch });
 
 export const disconnect = (): Promise<Status> => invoke<Status>("disconnect");
 
-export const previewConfig = (profileId: string): Promise<string> =>
-  invoke<string>("preview_config", { profileId });
+export const previewConfig = (
+  profileId: string | null,
+): Promise<string> => invoke<string>("preview_config", { profileId });
 
-export const listRules = (): Promise<Rule[]> => invoke<Rule[]>("list_rules");
+export const listRules = (
+  profileId: string | null,
+): Promise<Rule[]> => invoke<Rule[]>("list_rules", { profileId });
 
 export const saveRule = (rule: Rule): Promise<Rule> =>
   invoke<Rule>("save_rule", { rule });
@@ -114,8 +131,9 @@ export const reorderRules = (ids: string[]): Promise<void> =>
 export const testRule = (
   domain: string,
   process: string | null,
+  profileId: string | null,
 ): Promise<Rule | null> =>
-  invoke<Rule | null>("test_rule", { domain, process });
+  invoke<Rule | null>("test_rule", { domain, process, profileId });
 
 export const getSettings = (): Promise<Settings> =>
   invoke<Settings>("get_settings");
@@ -133,9 +151,19 @@ export const onAppError = (
 ): Promise<UnlistenFn> =>
   listen<string>("app-error", (event) => handler(event.payload));
 
+/** Turn an unknown rejection from `invoke` into a user-facing line. */
+export function humanizeError(error: unknown): string {
+  const raw =
+    typeof error === "string"
+      ? error
+      : error instanceof Error
+        ? error.message
+        : t("error.unexpected");
+  const message = raw.split("authorization denied").join("доступ запрещён");
+  return t("error.prefix", { message });
+}
+
 /** Turn an unknown rejection from `invoke` into a readable line. */
 export function errorText(error: unknown): string {
-  if (typeof error === "string") return error;
-  if (error instanceof Error) return error.message;
-  return "Unexpected error";
+  return humanizeError(error);
 }

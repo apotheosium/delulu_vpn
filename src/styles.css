@@ -195,6 +195,8 @@ body {
   border-radius: var(--radius);
   cursor: pointer;
   transition: background 120ms ease, border-color 120ms ease;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 .toggle:hover:not(:disabled) {
@@ -244,6 +246,8 @@ body {
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 .field.grow {
@@ -319,6 +323,141 @@ summary:focus-visible {
   margin-bottom: var(--gap);
 }
 
+.toggle-hint {
+  margin: -12px 0 16px;
+}
+
+.kill-switch {
+  margin-bottom: var(--gap);
+}
+
+.profiles-block {
+  margin: 4px 0 var(--gap);
+  padding-top: var(--gap);
+  border-top: 1px solid var(--border);
+}
+
+.profiles-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.profiles-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.profile-list {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.profile-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.profile-card-active {
+  border-color: rgba(124, 156, 255, 0.5);
+  background: rgba(124, 156, 255, 0.06);
+}
+
+.profile-select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.profile-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.profile-actions {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+
+.scope-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 4px;
+}
+
+.scope-chip {
+  appearance: none;
+  max-width: 100%;
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-muted);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: normal;
+  text-wrap: balance;
+}
+
+.scope-chip:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.scope-chip-active {
+  color: var(--text);
+  border-color: rgba(124, 156, 255, 0.5);
+  background: rgba(124, 156, 255, 0.12);
+}
+
+.scope-chip-active-profile::before {
+  content: "●";
+  margin-right: 5px;
+  font-size: 8px;
+  color: var(--success);
+  vertical-align: middle;
+}
+
+.tag-scope {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  border-color: var(--border-strong);
+}
+
+.rule-locked {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .button {
   appearance: none;
   font: inherit;
@@ -330,6 +469,8 @@ summary:focus-visible {
   padding: 9px 16px;
   cursor: pointer;
   transition: background 120ms ease;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 .button:hover:not(:disabled) {
@@ -474,7 +615,7 @@ summary:focus-visible {
 }
 
 .rule select {
-  width: 110px;
+  width: 132px;
   flex: none;
 }
 

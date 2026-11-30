@@ -22,13 +22,13 @@ pub struct TrayMenu {
 
 /// Attach menu and handlers to the tray icon declared in the config.
 pub fn create(app: &AppHandle) -> Result<(), String> {
-    let connect = MenuItem::with_id(app, "connect", "Connect", true, None::<&str>)
+    let connect = MenuItem::with_id(app, "connect", "Подключить", true, None::<&str>)
         .map_err(|err| format!("cannot create tray item: {err}"))?;
-    let disconnect = MenuItem::with_id(app, "disconnect", "Disconnect", false, None::<&str>)
+    let disconnect = MenuItem::with_id(app, "disconnect", "Отключить", false, None::<&str>)
         .map_err(|err| format!("cannot create tray item: {err}"))?;
-    let show = MenuItem::with_id(app, "show", "Show", true, None::<&str>)
+    let show = MenuItem::with_id(app, "show", "Показать окно", true, None::<&str>)
         .map_err(|err| format!("cannot create tray item: {err}"))?;
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)
+    let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)
         .map_err(|err| format!("cannot create tray item: {err}"))?;
     let menu = Menu::with_items(app, &[&connect, &disconnect, &show, &quit])
         .map_err(|err| format!("cannot create tray menu: {err}"))?;
@@ -52,7 +52,7 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
         .map_err(|err| format!("cannot attach tray menu: {err}"))?;
     tray.set_show_menu_on_left_click(false)
         .map_err(|err| format!("cannot configure tray icon: {err}"))?;
-    tray.set_tooltip(Some("delulu VPN"))
+    tray.set_tooltip(Some("delulu VPN — управление подключением"))
         .map_err(|err| format!("cannot set tray tooltip: {err}"))?;
 
     tray.on_menu_event(|app, event| match event.id().as_ref() {
@@ -113,11 +113,7 @@ fn connect_from_tray(app: &AppHandle) {
     let (profile_id, kill_switch) = {
         let state = app.state::<AppState>();
         let profile_id = state
-            .with_store(|store| {
-                store
-                    .get_setting("last_profile_id")
-                    .map_err(|err| err.to_string())
-            })
+            .with_store(|store| Ok(crate::state::active_profile_id(store)))
             .ok()
             .flatten()
             .unwrap_or_default();
@@ -134,7 +130,7 @@ fn connect_from_tray(app: &AppHandle) {
 
     if profile_id.is_empty() {
         show_main_window(app);
-        report(app, "Import a profile before connecting.");
+        report(app, "Сначала импортируйте профиль для подключения.");
         return;
     }
 

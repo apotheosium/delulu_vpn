@@ -6,6 +6,7 @@ import {
   type Action,
   type Settings as SettingsData,
 } from "../lib/api";
+import { t } from "../i18n";
 
 interface Props {
   onError: (message: string | null) => void;
@@ -35,8 +36,8 @@ export function Settings({ onError }: Props) {
   if (!draft) {
     return (
       <section className="panel" aria-labelledby="settings-title">
-        <h2 id="settings-title">Settings</h2>
-        <p className="muted">Loading settings…</p>
+        <h2 id="settings-title">{t("settings.title")}</h2>
+        <p className="muted">{t("settings.loading")}</p>
       </section>
     );
   }
@@ -65,25 +66,25 @@ export function Settings({ onError }: Props) {
 
   return (
     <section className="panel" aria-labelledby="settings-title">
-      <h2 id="settings-title">Settings</h2>
+      <h2 id="settings-title">{t("settings.title")}</h2>
       <form className="settings-form" onSubmit={submit}>
         <div className="grid-two">
           <label className="field">
-            <span>Default action</span>
+            <span>{t("settings.defaultAction")}</span>
             <select
               value={draft.default_action}
               onChange={(event) =>
                 update("default_action", event.target.value as Action)
               }
             >
-              <option value="proxy">Proxy (through the VPN)</option>
-              <option value="direct">Direct (outside the VPN)</option>
-              <option value="block">Block</option>
+              <option value="proxy">{t("action.option.proxy")}</option>
+              <option value="direct">{t("action.option.direct")}</option>
+              <option value="block">{t("action.option.block")}</option>
             </select>
           </label>
 
           <label className="field">
-            <span>Log level</span>
+            <span>{t("settings.logLevel")}</span>
             <select
               value={draft.log_level}
               onChange={(event) => update("log_level", event.target.value)}
@@ -98,7 +99,7 @@ export function Settings({ onError }: Props) {
         </div>
 
         <label className="field">
-          <span>Remote DNS (DoH)</span>
+          <span>{t("settings.dns.remote")}</span>
           <input
             value={draft.dns_remote}
             onChange={(event) => update("dns_remote", event.target.value)}
@@ -108,20 +109,20 @@ export function Settings({ onError }: Props) {
         </label>
 
         <label className="field">
-          <span>Local DNS</span>
+          <span>{t("settings.dns.local")}</span>
           <input
             value={draft.dns_local ?? ""}
             onChange={(event) =>
               update("dns_local", event.target.value || null)
             }
-            placeholder="empty = system resolver"
+            placeholder={t("settings.dns.local.placeholder")}
             spellCheck={false}
           />
         </label>
 
         <div className="grid-two">
           <label className="field">
-            <span>TUN MTU</span>
+            <span>{t("settings.tunMtu")}</span>
             <input
               type="number"
               min={576}
@@ -134,7 +135,7 @@ export function Settings({ onError }: Props) {
           </label>
 
           <label className="field">
-            <span>Clash API port</span>
+            <span>{t("settings.clashPort")}</span>
             <input
               type="number"
               min={1}
@@ -155,10 +156,8 @@ export function Settings({ onError }: Props) {
               onChange={(event) => update("ipv6", event.target.checked)}
             />
             <span>
-              IPv6
-              <small className="muted">
-                Carry IPv6 inside the tunnel and resolve AAAA records
-              </small>
+              {t("settings.ipv6")}
+              <small className="muted">{t("settings.ipv6.hint")}</small>
             </span>
           </label>
 
@@ -169,10 +168,8 @@ export function Settings({ onError }: Props) {
               onChange={(event) => update("dns_split", event.target.checked)}
             />
             <span>
-              DNS split
-              <small className="muted">
-                Resolve direct domains with the local resolver
-              </small>
+              {t("settings.dnsSplit")}
+              <small className="muted">{t("settings.dnsSplit.hint")}</small>
             </span>
           </label>
 
@@ -183,21 +180,19 @@ export function Settings({ onError }: Props) {
               onChange={(event) => update("kill_switch", event.target.checked)}
             />
             <span>
-              Kill switch
-              <small className="muted">
-                Default for new connections; nftables rules block leaks
-              </small>
+              {t("settings.killSwitch")}
+              <small className="muted">{t("settings.killSwitch.hint")}</small>
             </span>
           </label>
         </div>
 
         <div className="form-footer">
           <button type="submit" className="button" disabled={saving}>
-            {saving ? "Saving…" : "Save settings"}
+            {saving ? t("settings.saving") : t("settings.save")}
           </button>
           {saved ? (
             <span className="muted small" role="status">
-              Saved
+              {t("settings.saved")}
             </span>
           ) : null}
         </div>

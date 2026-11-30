@@ -7,11 +7,17 @@
 
 use delulu_core::config::BuildInput;
 use delulu_core::model::{Action, MatchType, Profile, Rule, Settings};
+use delulu_core::store::Store;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use crate::daemon;
-use crate::state::AppState;
+use crate::state::{active_profile_id, AppState};
+
+/// Longest accepted profile name, in characters.
+const MAX_PROFILE_NAME: usize = 64;
+/// Message shown when connect/preview is called without any profile.
+const NO_PROFILE_MESSAGE: &str = "Сначала добавьте профиль.";
 
 // ---------------------------------------------------------------------------
 // DTOs
@@ -212,6 +218,30 @@ fn now_unix() -> i64 {
         .unwrap_or_default()
 }
 
+/// Trim and validate a user supplied profile name.
+fn normalize_profile_name(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Имя профиля не может быть пустым.".to_string());
+    }
+    if name.chars().count() > MAX_PROFILE_NAME {
+        return Err(format!(
+            "Имя профиля должно быть не длиннее {MAX_PROFILE_NAME} символов."
+        ));
+    }
+    Ok(name.to_string())
+}
+
+/// Resolve an explicit profile id or fall back to the active profile.
+fn resolve_profile_id(requested: Option<&str>, active: Option<&str>) -> Result<String, String> {
+    requested
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .or(active)
+        .map(str::to_string)
+        .ok_or_else(|| NO_PROFILE_MESSAGE.to_string())
+}
+
 // ---------------------------------------------------------------------------
 // Status
 // ---------------------------------------------------------------------------
@@ -222,15 +252,14 @@ pub async fn status(app: AppHandle) -> Result<StatusDto, String> {
     let daemon_status = daemon::status().await?;
     let state = app.state::<AppState>();
     let profile = state.with_store(|store| {
-        let id = store.get_setting("last_profile_id").map_err(db_error)?;
-        match id {
-            Some(id) if !id.is_empty() => Ok(store
-                .profile(&id)
-                .map_err(db_error)?
-                .as_ref()
-                .map(ProfileDto::from)),
-            _ => Ok(None),
-        }
+        let Some(id) = active_profile_id(store) else {
+            return Ok(None);
+        };
+        Ok(store
+            .profile(&id)
+            .map_err(db_error)?
+            .as_ref()
+            .map(ProfileDto::from))
     })?;
     Ok(StatusDto {
         state: daemon_status.state,
@@ -259,9 +288,23 @@ pub fn list_profiles(state: State<'_, AppState>) -> Result<Vec<ProfileDto>, Stri
 }
 
 /// Parse a `vless://` link, store the UUID in the keyring and the profile in SQLite.
+///
+/// A non-empty `name` from the import form overrides the name embedded in the link.
 #[tauri::command]
-pub fn import_profile(state: State<'_, AppState>, link: String) -> Result<ProfileDto, String> {
+pub fn import_profile(
+    state: State<'_, AppState>,
+    link: String,
+    name: Option<String>,
+) -> Result<ProfileDto, String> {
     let parsed = delulu_core::vless::parse(link.trim()).map_err(|err| err.to_string())?;
+    let name = match name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        Some(name) => normalize_profile_name(name)?,
+        None => parsed.name,
+    };
     let id = uuid::Uuid::new_v4().to_string();
     let now = now_unix();
 
@@ -269,7 +312,7 @@ pub fn import_profile(state: State<'_, AppState>, link: String) -> Result<Profil
 
     let profile = Profile {
         id: id.clone(),
-        name: parsed.name,
+        name,
         host: parsed.host,
         port: parsed.port,
         uuid_ref: id,
@@ -289,7 +332,35 @@ pub fn import_profile(state: State<'_, AppState>, link: String) -> Result<Profil
         }
         return Err(err);
     }
+    // The first profile becomes the active one, so the dashboard is usable
+    // straight after the import.
+    let _ = state.with_store(|store| {
+        if active_profile_id(store).is_none() {
+            crate::state::set_active_profile(store, Some(&profile.id))?;
+        }
+        Ok(())
+    });
     Ok(ProfileDto::from(&profile))
+}
+
+/// Rename a stored profile. The name is trimmed and limited to 64 characters.
+#[tauri::command]
+pub fn rename_profile(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+) -> Result<ProfileDto, String> {
+    let name = normalize_profile_name(&name)?;
+    state.with_store(|store| {
+        let mut profile = store
+            .profile(&id)
+            .map_err(db_error)?
+            .ok_or_else(|| format!("profile `{id}` not found"))?;
+        profile.name = name;
+        profile.updated_at = now_unix();
+        store.update_profile(&profile).map_err(db_error)?;
+        Ok(ProfileDto::from(&profile))
+    })
 }
 
 /// Delete a profile and its keyring entry.
@@ -306,12 +377,50 @@ pub fn delete_profile(state: State<'_, AppState>, id: String) -> Result<(), Stri
         }
     }
     state.with_store(|store| {
+        let was_active = active_profile_id(store).as_deref() == Some(id.as_str());
         store.delete_profile(&id).map_err(db_error)?;
         let last = store.get_setting("last_profile_id").map_err(db_error)?;
         if last.as_deref() == Some(id.as_str()) {
             store.set_setting("last_profile_id", "").map_err(db_error)?;
         }
+        if was_active {
+            crate::state::set_active_profile(store, None)?;
+        }
         Ok(())
+    })
+}
+
+/// Select the profile used by default. `None` clears the selection.
+#[tauri::command]
+pub fn set_active_profile(
+    state: State<'_, AppState>,
+    id: Option<String>,
+) -> Result<Option<ProfileDto>, String> {
+    state.with_store(|store| {
+        crate::state::set_active_profile(store, id.as_deref())?;
+        match id.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
+            Some(id) => Ok(store
+                .profile(id)
+                .map_err(db_error)?
+                .as_ref()
+                .map(ProfileDto::from)),
+            None => Ok(None),
+        }
+    })
+}
+
+/// The currently selected profile, if any.
+#[tauri::command]
+pub fn active_profile(state: State<'_, AppState>) -> Result<Option<ProfileDto>, String> {
+    state.with_store(|store| {
+        let Some(id) = active_profile_id(store) else {
+            return Ok(None);
+        };
+        Ok(store
+            .profile(&id)
+            .map_err(db_error)?
+            .as_ref()
+            .map(ProfileDto::from))
     })
 }
 
@@ -373,6 +482,7 @@ pub async fn connect_inner(
         store
             .set_setting("last_profile_id", profile_id)
             .map_err(db_error)?;
+        crate::state::set_active_profile(store, Some(profile_id))?;
         let mut settings = store.settings().map_err(db_error)?;
         settings.kill_switch = kill_switch;
         store.save_settings(&settings).map_err(db_error)
@@ -386,14 +496,19 @@ pub async fn connect_inner(
     Ok(dto)
 }
 
-/// Connect the tunnel through the selected profile.
+/// Connect the tunnel through the given profile, or the active one when omitted.
 #[tauri::command]
 pub async fn connect(
     app: AppHandle,
-    profile_id: String,
+    profile_id: Option<String>,
     kill_switch: bool,
 ) -> Result<StatusDto, String> {
-    connect_inner(&app, &profile_id, kill_switch).await
+    let state = app.state::<AppState>();
+    let resolved = state.with_store(|store| {
+        let active = active_profile_id(store);
+        resolve_profile_id(profile_id.as_deref(), active.as_deref())
+    })?;
+    connect_inner(&app, &resolved, kill_switch).await
 }
 
 /// Stop the tunnel and drop the kill switch.
@@ -420,8 +535,15 @@ pub async fn disconnect(app: AppHandle) -> Result<StatusDto, String> {
 
 /// The exact JSON that `connect` would send, with the UUID redacted.
 #[tauri::command]
-pub fn preview_config(state: State<'_, AppState>, profile_id: String) -> Result<String, String> {
-    let (json, uuid, _) = build_config(&state, &profile_id)?;
+pub fn preview_config(
+    state: State<'_, AppState>,
+    profile_id: Option<String>,
+) -> Result<String, String> {
+    let resolved = state.with_store(|store| {
+        let active = active_profile_id(store);
+        resolve_profile_id(profile_id.as_deref(), active.as_deref())
+    })?;
+    let (json, uuid, _) = build_config(&state, &resolved)?;
     Ok(json.replace(&uuid, "<redacted>"))
 }
 
@@ -429,13 +551,61 @@ pub fn preview_config(state: State<'_, AppState>, profile_id: String) -> Result<
 // Rules
 // ---------------------------------------------------------------------------
 
-/// All rules in evaluation order.
+/// Fetch all rules in config order: scoped first, then global, each by position.
+fn applicable_rules(rules: &[Rule], profile_id: Option<&str>) -> Vec<Rule> {
+    let mut rules: Vec<Rule> = rules
+        .iter()
+        .filter(|rule| match profile_id {
+            None => rule.profile_id.is_none(),
+            Some(id) => rule.profile_id.as_deref().is_none_or(|owner| owner == id),
+        })
+        .cloned()
+        .collect();
+    rules.sort_by_key(|rule| (rule.profile_id.is_none(), rule.position, rule.created_at));
+    rules
+}
+
+/// The next free position inside one scope (global or a single profile).
+fn next_position(rules: &[Rule], profile_id: Option<&str>) -> i64 {
+    let max = rules
+        .iter()
+        .filter(|rule| {
+            profile_id.map_or(rule.profile_id.is_none(), |id| {
+                rule.profile_id.as_deref() == Some(id)
+            })
+        })
+        .map(|rule| rule.position)
+        .max();
+    max.map_or(0, |position| position + 10)
+}
+
+/// First enabled rule that matches, preserving the given evaluation order.
+fn test_rule_in(rules: &[Rule], domain: &str, process: Option<&str>) -> Option<Rule> {
+    rules
+        .iter()
+        .filter(|rule| rule.enabled)
+        .find(|rule| rule_matches(rule, domain, process))
+        .cloned()
+}
+
+/// Delete a user rule; the store rejects built-in presets.
+fn delete_user_rule(store: &Store, id: &str) -> Result<(), String> {
+    if store.delete_rule(id).map_err(db_error)? {
+        Ok(())
+    } else {
+        Err(format!("rule `{id}` not found"))
+    }
+}
+
+/// Rules that apply to the given profile, in evaluation order.
 #[tauri::command]
-pub fn list_rules(state: State<'_, AppState>) -> Result<Vec<RuleDto>, String> {
+pub fn list_rules(
+    state: State<'_, AppState>,
+    profile_id: Option<String>,
+) -> Result<Vec<RuleDto>, String> {
     state.with_store(|store| {
-        Ok(store
-            .rules()
-            .map_err(db_error)?
+        let rules = store.rules().map_err(db_error)?;
+        Ok(applicable_rules(&rules, profile_id.as_deref())
             .iter()
             .map(RuleDto::from)
             .collect())
@@ -456,14 +626,13 @@ pub fn save_rule(state: State<'_, AppState>, rule: RuleDto) -> Result<RuleDto, S
 
     state.with_store(|store| {
         let now = now_unix();
+        let all = store.rules().map_err(db_error)?;
         let existing = if rule.id.is_empty() {
             None
         } else {
-            store
-                .rules()
-                .map_err(db_error)?
-                .into_iter()
-                .find(|stored| stored.id == rule.id)
+            all.iter()
+                .find(|stored: &&Rule| stored.id == rule.id)
+                .cloned()
         };
 
         let mut stored = Rule {
@@ -496,19 +665,7 @@ pub fn save_rule(state: State<'_, AppState>, rule: RuleDto) -> Result<RuleDto, S
                 store.update_rule(&stored).map_err(db_error)?;
             }
             None => {
-                if stored.position < 0 {
-                    stored.position = 0;
-                }
-                if stored.position == 0 {
-                    let max = store
-                        .rules()
-                        .map_err(db_error)?
-                        .iter()
-                        .map(|rule| rule.position)
-                        .max()
-                        .unwrap_or(-1);
-                    stored.position = max + 1;
-                }
+                stored.position = next_position(&all, rule.profile_id.as_deref());
                 if stored.created_at == 0 {
                     stored.created_at = now;
                 }
@@ -522,14 +679,7 @@ pub fn save_rule(state: State<'_, AppState>, rule: RuleDto) -> Result<RuleDto, S
 /// Delete a user rule. Built-in presets are rejected by the store.
 #[tauri::command]
 pub fn delete_rule(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.with_store(|store| {
-        let deleted = store.delete_rule(&id).map_err(db_error)?;
-        if deleted {
-            Ok(())
-        } else {
-            Err(format!("rule `{id}` not found"))
-        }
-    })
+    state.with_store(|store| delete_user_rule(store, &id))
 }
 
 /// Rewrite rule positions to match `ids` (top to bottom).
@@ -550,17 +700,17 @@ pub fn test_rule(
     state: State<'_, AppState>,
     domain: String,
     process: Option<String>,
+    profile_id: Option<String>,
 ) -> Result<Option<RuleDto>, String> {
     let domain = domain.trim().to_ascii_lowercase();
     if domain.is_empty() {
         return Err("enter a domain to test".to_string());
     }
-    let rules = state.with_store(|store| store.rules().map_err(db_error))?;
-    Ok(rules
-        .iter()
-        .filter(|rule| rule.enabled)
-        .find(|rule| rule_matches(rule, &domain, process.as_deref()))
-        .map(RuleDto::from))
+    let rules = state.with_store(|store| {
+        let all = store.rules().map_err(db_error)?;
+        Ok(applicable_rules(&all, profile_id.as_deref()))
+    })?;
+    Ok(test_rule_in(&rules, &domain, process.as_deref()).map(|rule| RuleDto::from(&rule)))
 }
 
 fn rule_matches(rule: &Rule, domain: &str, process: Option<&str>) -> bool {
@@ -613,4 +763,205 @@ pub fn save_settings(
         store.save_settings(&next).map_err(db_error)?;
         Ok(SettingsDto::from(&next))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_profile(id: &str) -> Profile {
+        Profile {
+            id: id.into(),
+            name: "Test".into(),
+            host: "example.com".into(),
+            port: 443,
+            uuid_ref: format!("keyring:{id}"),
+            sni: "example.com".into(),
+            public_key: "pub".into(),
+            short_id: "abcd".into(),
+            flow: None,
+            fingerprint: "chrome".into(),
+            created_at: 1,
+            updated_at: 1,
+        }
+    }
+
+    fn sample_rule(id: &str, profile: Option<&str>, position: i64) -> Rule {
+        typed_rule(
+            id,
+            profile,
+            position,
+            MatchType::Suffix,
+            ".example",
+            Action::Direct,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn typed_rule(
+        id: &str,
+        profile: Option<&str>,
+        position: i64,
+        match_type: MatchType,
+        value: &str,
+        action: Action,
+    ) -> Rule {
+        let mut rule = Rule::new(match_type, value, action);
+        rule.id = id.into();
+        rule.profile_id = profile.map(str::to_string);
+        rule.position = position;
+        rule.created_at = position;
+        rule
+    }
+
+    #[test]
+    fn applicable_rules_order_profile_before_global() {
+        let rules = vec![
+            sample_rule("global", None, 0),
+            sample_rule("p1-late", Some("p1"), 20),
+            sample_rule("other", Some("p2"), 5),
+            sample_rule("p1-early", Some("p1"), 10),
+        ];
+
+        let ordered: Vec<String> = applicable_rules(&rules, Some("p1"))
+            .into_iter()
+            .map(|rule| rule.id)
+            .collect();
+        assert_eq!(ordered, vec!["p1-early", "p1-late", "global"]);
+
+        let globals: Vec<String> = applicable_rules(&rules, None)
+            .into_iter()
+            .map(|rule| rule.id)
+            .collect();
+        assert_eq!(globals, vec!["global"]);
+    }
+
+    #[test]
+    fn next_position_is_max_in_scope_plus_ten() {
+        let rules = vec![
+            sample_rule("global-a", None, 0),
+            sample_rule("global-b", None, 20),
+            sample_rule("profile", Some("p1"), 5),
+        ];
+        assert_eq!(next_position(&rules, None), 30);
+        assert_eq!(next_position(&rules, Some("p1")), 15);
+        assert_eq!(next_position(&rules, Some("p2")), 0);
+    }
+
+    #[test]
+    fn system_rule_cannot_be_deleted_via_helper() {
+        let store = Store::open_in_memory().unwrap();
+        store.seed_builtins().unwrap();
+        let system_id = store
+            .rules()
+            .unwrap()
+            .into_iter()
+            .find(|rule| rule.system)
+            .unwrap()
+            .id;
+
+        assert!(delete_user_rule(&store, &system_id).is_err());
+        assert!(store
+            .rules()
+            .unwrap()
+            .iter()
+            .any(|rule| rule.id == system_id));
+
+        store.insert_rule(&sample_rule("user", None, 100)).unwrap();
+        delete_user_rule(&store, "user").unwrap();
+        assert!(!store.rules().unwrap().iter().any(|rule| rule.id == "user"));
+    }
+
+    #[test]
+    fn test_rule_respects_scope_and_matchers() {
+        let rules = vec![
+            typed_rule(
+                "global-suffix",
+                None,
+                0,
+                MatchType::Suffix,
+                ".ru",
+                Action::Direct,
+            ),
+            typed_rule(
+                "profile-exact",
+                Some("p1"),
+                0,
+                MatchType::Domain,
+                "example.ru",
+                Action::Proxy,
+            ),
+            typed_rule(
+                "global-keyword",
+                None,
+                10,
+                MatchType::Keyword,
+                "exam",
+                Action::Block,
+            ),
+        ];
+
+        let ordered = applicable_rules(&rules, Some("p1"));
+        // The profile rule must win over the global suffix rule.
+        assert_eq!(
+            test_rule_in(&ordered, "example.ru", None).map(|rule| rule.id),
+            Some("profile-exact".to_string())
+        );
+        assert_eq!(
+            test_rule_in(&ordered, "other.ru", None).map(|rule| rule.id),
+            Some("global-suffix".to_string())
+        );
+        assert_eq!(
+            test_rule_in(&ordered, "exam.net", None).map(|rule| rule.id),
+            Some("global-keyword".to_string())
+        );
+        assert!(test_rule_in(&ordered, "shop.net", None).is_none());
+
+        // Exact matching does not match subdomains.
+        let exact_only = vec![rules[1].clone()];
+        assert!(test_rule_in(&exact_only, "sub.example.ru", None).is_none());
+    }
+
+    #[test]
+    fn connect_requires_a_profile() {
+        assert_eq!(
+            resolve_profile_id(None, None).unwrap_err(),
+            NO_PROFILE_MESSAGE
+        );
+        assert_eq!(
+            resolve_profile_id(Some("   "), None).unwrap_err(),
+            NO_PROFILE_MESSAGE
+        );
+        assert_eq!(
+            resolve_profile_id(None, Some("active")).unwrap(),
+            "active".to_string()
+        );
+        assert_eq!(
+            resolve_profile_id(Some("explicit"), Some("active")).unwrap(),
+            "explicit".to_string()
+        );
+    }
+
+    #[test]
+    fn active_profile_roundtrip() {
+        let store = Store::open_in_memory().unwrap();
+        store.insert_profile(&sample_profile("p1")).unwrap();
+        assert_eq!(active_profile_id(&store), None);
+
+        crate::state::set_active_profile(&store, Some("p1")).unwrap();
+        assert_eq!(active_profile_id(&store).as_deref(), Some("p1"));
+
+        crate::state::set_active_profile(&store, None).unwrap();
+        assert_eq!(active_profile_id(&store), None);
+
+        assert!(crate::state::set_active_profile(&store, Some("missing")).is_err());
+    }
+
+    #[test]
+    fn profile_name_is_validated() {
+        assert_eq!(normalize_profile_name("  Home  ").unwrap(), "Home");
+        assert!(normalize_profile_name("   ").is_err());
+        assert!(normalize_profile_name(&"я".repeat(64)).is_ok());
+        assert!(normalize_profile_name(&"я".repeat(65)).is_err());
+    }
 }
