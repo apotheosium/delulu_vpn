@@ -242,8 +242,8 @@ pub struct BuildInput<'a> {
     pub settings: &'a Settings,
 }
 
-/// Build a full sing-box config. Rules are sorted by `position` and the first
-/// enabled match per rule is emitted in that order.
+/// Build a full sing-box config. Profile-specific rules are emitted before
+/// global ones, and each group is ordered by `position`; the first match wins.
 pub fn build(input: &BuildInput<'_>) -> Result<Config> {
     let settings = input.settings;
     let mut ordered: Vec<&Rule> = input
@@ -256,7 +256,9 @@ pub fn build(input: &BuildInput<'_>) -> Result<Config> {
                 .is_none_or(|id| id == input.profile.id)
         })
         .collect();
-    ordered.sort_by_key(|r| (r.position, r.created_at));
+    // Profile exceptions must beat global presets, otherwise a scoped rule can
+    // never override e.g. the built-in `.ru -> direct` rule.
+    ordered.sort_by_key(|r| (r.profile_id.is_none(), r.position, r.created_at));
 
     let mut route_rules = Vec::with_capacity(ordered.len() + 1);
     let mut dns_rules = Vec::new();

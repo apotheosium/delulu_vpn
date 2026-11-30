@@ -123,6 +123,37 @@ fn dns_split_mirrors_direct_and_block_rules() {
 }
 
 #[test]
+fn profile_rules_precede_global_rules() {
+    let mut exception = Rule::new(MatchType::Suffix, ".ru", Action::Proxy);
+    exception.profile_id = Some("p1".into());
+    exception.position = 999;
+
+    let mut rules = rules();
+    rules.push(exception);
+    let value = build_value(&settings(), &rules);
+    let route_rules = value["route"]["rules"].as_array().unwrap();
+
+    // The scoped exception is emitted first even though its position is last.
+    assert_eq!(route_rules[0]["domain_suffix"][0], ".ru");
+    assert_eq!(route_rules[0]["outbound"], "proxy");
+    // The global preset for the same suffix is still there, later.
+    assert!(route_rules[1..]
+        .iter()
+        .any(|r| r["domain_suffix"][0] == ".ru" && r["outbound"] == "direct"));
+}
+
+#[test]
+fn rules_of_other_profiles_are_ignored() {
+    let mut foreign = Rule::new(MatchType::Domain, "secret.example", Action::Proxy);
+    foreign.profile_id = Some("another-profile".into());
+    let mut rules = rules();
+    rules.push(foreign);
+    let value = build_value(&settings(), &rules);
+    let rendered = serde_json::to_string(&value).unwrap();
+    assert!(!rendered.contains("secret.example"));
+}
+
+#[test]
 fn rejects_invalid_rule_values() {
     let mut bad = Rule::new(MatchType::Port, "not-a-port", Action::Proxy);
     bad.position = 1;
