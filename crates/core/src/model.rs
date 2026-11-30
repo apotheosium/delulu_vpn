@@ -172,7 +172,7 @@ impl Default for Settings {
             tun_mtu: 1500,
             clash_port: 9090,
             clash_secret: String::new(),
-            log_level: "info".into(),
+            log_level: "warn".into(),
             dns_split: true,
             kill_switch: true,
         }
