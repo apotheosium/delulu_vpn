@@ -8,7 +8,8 @@
 #   sudo systemctl disable --now delulu-vpnd
 #   sudo rm -f /usr/bin/delulu-vpnd /usr/lib/delulu-vpn/sing-box \
 #     /etc/systemd/system/delulu-vpnd.service \
-#     /usr/share/polkit-1/actions/org.delulu.vpn.policy
+#     /usr/share/polkit-1/actions/org.delulu.vpn.policy \
+#     /usr/share/dbus-1/system.d/org.delulu.vpn.conf
 #   sudo systemctl daemon-reload
 set -euo pipefail
 
@@ -36,6 +37,10 @@ install -m 0755 "$ROOT/resources/bin/sing-box" /usr/lib/delulu-vpn/sing-box
 install -m 0755 "$ROOT/target/release/delulu-vpnd" /usr/bin/delulu-vpnd
 install -m 0644 "$ROOT/packaging/systemd/delulu-vpnd.service" /etc/systemd/system/delulu-vpnd.service
 install -m 0644 "$ROOT/packaging/polkit/org.delulu.vpn.policy" /usr/share/polkit-1/actions/org.delulu.vpn.policy
+install -m 0644 "$ROOT/packaging/dbus/org.delulu.vpn.conf" /usr/share/dbus-1/system.d/org.delulu.vpn.conf
+
+echo "==> reloading dbus policy"
+systemctl reload dbus.service 2>/dev/null || systemctl restart dbus.service
 
 echo "==> starting delulu-vpnd"
 systemctl daemon-reload
