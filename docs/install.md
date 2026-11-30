@@ -107,6 +107,23 @@ bash scripts/fetch-sing-box.sh  # скачать закреплённый sing-b
 
 Golden-конфиги в `resources/golden/` проверяются `sing-box check` в тестах и CI.
 
+## Непрерывная интеграция
+
+`.github/workflows/ci.yml` гоняет два задания на каждый push в `main` и на
+pull request:
+
+| Job | Что делает |
+|---|---|
+| `backend` | системные зависимости Tauri, скачивание закреплённого sing-box, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`, `sing-box check` по golden-конфигам |
+| `frontend` | `npm ci`, `tsc` и `vite build` |
+
+Устаревшие прогоны отменяются (`concurrency`). Права токена урезаны до
+`contents: read`.
+
+Скрипт `scripts/fetch-sing-box.sh` принимает только известные контрольные
+суммы версии: upstream иногда перезаливает релизные архивы, поэтому в списке
+может быть несколько хешей. Любой другой архив отвергается.
+
 ## Удаление
 
 ```bash
