@@ -1,0 +1,33 @@
+[package]
+name = "delulu-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Desktop UI for delulu VPN"
+
+[lib]
+name = "delulu_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "delulu-vpn"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+delulu-core = { path = "../crates/core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tauri = { version = "2", features = ["tray-icon"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+keyring = { version = "3", default-features = false, features = [
+    "sync-secret-service",
+    "crypto-rust",
+] }
+dirs = "5"
+uuid = { workspace = true }
+futures-util = "0.3"

@@ -8,3 +8,6 @@ dist/
 *.sqlite
 *.sqlite-journal
 .DS_Store
+
+src-tauri/gen/
+src-tauri/target/

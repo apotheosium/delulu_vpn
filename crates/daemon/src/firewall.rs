@@ -45,6 +45,10 @@ pub fn kill_switch_ruleset(allowed: &[String], tun_interface: &str) -> String {
     script.push_str("\" accept\n");
     script.push_str("\t\tct state established,related accept\n");
     script.push_str("\t\tip daddr 127.0.0.53 accept\n");
+    // Local networks and Tailscale/CGNAT stay reachable; the tunnel itself and
+    // the proxy server are handled below.
+    script.push_str("\t\tip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10 } accept\n");
+    script.push_str("\t\tip6 daddr { fc00::/7, fe80::/10 } accept\n");
     script.push_str("\t\tudp dport { 67, 68 } accept\n");
     for addr in allowed {
         let addr = addr.trim();

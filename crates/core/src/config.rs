@@ -348,6 +348,8 @@ pub fn build(input: &BuildInput<'_>) -> Result<Config> {
                 "172.16.0.0/12".into(),
                 "192.168.0.0/16".into(),
                 "169.254.0.0/16".into(),
+                // CGNAT range, used by Tailscale and some carrier networks.
+                "100.64.0.0/10".into(),
                 "fc00::/7".into(),
                 "fe80::/10".into(),
             ],

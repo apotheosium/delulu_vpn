@@ -126,9 +126,11 @@ impl ConfigSpec {
     pub fn allowed_ips(&self) -> Result<Vec<String>, SuperError> {
         let mut allowed = match &self.proxy {
             ProxyServer::Ip(ip) => vec![ip.to_string()],
-            ProxyServer::Hostname(host) => return Err(SuperError::Config(format!(
+            ProxyServer::Hostname(host) => {
+                return Err(SuperError::Config(format!(
                 "kill switch requires the proxy server to be an IP address, got hostname `{host}`"
-            ))),
+            )))
+            }
         };
         allowed.extend(self.local_dns.iter().cloned());
         Ok(allowed)
