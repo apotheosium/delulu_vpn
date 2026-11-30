@@ -9,13 +9,14 @@
 | Что | Состояние |
 |---|---|
 | Сервер | Xray 26.11.9, VLESS+Reality, TCP **8443** (443 занят Caddy бота), dest `www.microsoft.com` |
-| Клиентский туннель | проверен: TUN `delulu0`, exit IP NL, DNS-сплит, kill switch, `Disconnect` |
+| Клиентский туннель | проверен: TUN `delulu0`, exit IP NL, DNS-сплит, `direct`-исключения, kill switch, `Disconnect` |
 | `crates/core` | готово: модели, парсер `vless://`, генератор sing-box 1.14, SQLite-хранилище |
 | `crates/daemon` | готово: D-Bus, polkit, supervisor, nftables kill switch, systemd unit |
 | `crates/cli` | готово: конфиг из ссылки, `sing-box check` |
-| `src-tauri` + React | M0-интерфейс: подключение, импорт ссылки, правила, настройки |
+| `src-tauri` + React | светлый интерфейс: профили, правила с областями, настройки, журнал из systemd, трей |
 | Упаковка `.deb` | не начата (M3) |
-| Тесты | 37 юнит/golden, `sing-box check` на golden-конфигах, CI |
+| Тесты | 47: 17 core, 8 golden, 14 daemon, 8 app; `clippy -D warnings`, CI |
+| Документация | `docs/connect.md`, `architecture.md`, `install.md`, `server.md`, `runbook.md`, `rules.md`, `ui.md`, `ipc.md` |
 
 Отклонения от первоначального плана, принятые по факту:
 
@@ -29,6 +30,14 @@
    `100.64.0.0/10` (Tailscale/CGNAT) и явный локальный DNS — иначе рвётся либо
    сам туннель, либо локальная сеть.
 5. **Имя TUN зафиксировано** (`delulu0`): firewall ссылается на него по имени.
+6. **Kill switch разрешает сокеты sing-box по mark** (`meta mark and 0xff0000 ==
+   0x80000`): без этого дропается собственный трафик движка, и правила `direct`
+   с локальным DNS не работают. Запись `value/mask` недопустима — nft читает
+   `/` как префикс CIDR.
+7. **Диалоги — свои** (`src/components/Confirm.tsx`): `window.prompt` и
+   `window.confirm` в WebKitGTK блокируют страницу без видимого окна.
+8. **Dev-сервер по IP** (`127.0.0.1:1420`): с `localhost` WebKit может уйти в
+   IPv6 и показать «Could not connect to localhost».
 
 ## 1. Цели и границы
 
