@@ -1,5 +1,7 @@
 # delulu_vpn
 
+[![ci](https://github.com/apotheosium/delulu_vpn/actions/workflows/ci.yml/badge.svg)](https://github.com/apotheosium/delulu_vpn/actions/workflows/ci.yml)
+
 Клиент для Ubuntu: подключение к собственному VPS по VLESS + Reality с
 правилами маршрутизации — «весь трафик через сервер, кроме указанного».
 
