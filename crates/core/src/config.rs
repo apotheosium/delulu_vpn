@@ -15,6 +15,8 @@ pub const DNS_REMOTE_TAG: &str = "dns-remote";
 pub const DNS_LOCAL_TAG: &str = "dns-local";
 pub const TUN_ADDRESS_V4: &str = "172.19.0.1/30";
 pub const TUN_ADDRESS_V6: &str = "fdfe:dcba:9876::1/126";
+/// TUN device name. The kill switch hardcodes it, so it must not be random.
+pub const TUN_INTERFACE: &str = "delulu0";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Config {
@@ -112,6 +114,7 @@ pub enum Inbound {
 #[derive(Debug, Clone, Serialize)]
 pub struct TunInbound {
     pub tag: String,
+    pub interface_name: String,
     pub address: Vec<String>,
     pub mtu: u16,
     pub auto_route: bool,
@@ -334,6 +337,7 @@ pub fn build(input: &BuildInput<'_>) -> Result<Config> {
         },
         inbounds: vec![Inbound::Tun(TunInbound {
             tag: "tun-in".into(),
+            interface_name: TUN_INTERFACE.into(),
             address,
             mtu: settings.tun_mtu,
             auto_route: true,

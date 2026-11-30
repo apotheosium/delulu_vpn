@@ -70,6 +70,7 @@
       ],
       "auto_route": true,
       "dns_mode": "hijack",
+      "interface_name": "delulu0",
       "mtu": 1500,
       "route_exclude_address": [
         "10.0.0.0/8",
