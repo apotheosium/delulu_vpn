@@ -1,0 +1,15 @@
+[package]
+name = "delulu-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "delulu-vpn-cli"
+path = "src/main.rs"
+
+[dependencies]
+delulu-core = { path = "../core" }
+serde_json = { workspace = true }
+clap = { version = "4", features = ["derive", "env"] }

@@ -1,0 +1,217 @@
+{
+  "dns": {
+    "final": "dns-remote",
+    "rules": [
+      {
+        "domain_suffix": [
+          ".ru"
+        ],
+        "server": "dns-local"
+      },
+      {
+        "domain_suffix": [
+          ".su"
+        ],
+        "server": "dns-local"
+      },
+      {
+        "domain_suffix": [
+          ".xn--p1ai"
+        ],
+        "server": "dns-local"
+      },
+      {
+        "domain_suffix": [
+          ".by"
+        ],
+        "server": "dns-local"
+      },
+      {
+        "domain_suffix": [
+          ".kz"
+        ],
+        "server": "dns-local"
+      },
+      {
+        "action": "reject",
+        "domain_suffix": [
+          ".doubleclick.net"
+        ]
+      }
+    ],
+    "servers": [
+      {
+        "detour": "proxy",
+        "path": "/dns-query",
+        "server": "1.1.1.1",
+        "tag": "dns-remote",
+        "type": "https"
+      },
+      {
+        "tag": "dns-local",
+        "type": "local"
+      }
+    ],
+    "strategy": "ipv4_only"
+  },
+  "experimental": {
+    "cache_file": {
+      "enabled": false
+    },
+    "clash_api": {
+      "external_controller": "127.0.0.1:9090",
+      "secret": "test-secret"
+    }
+  },
+  "inbounds": [
+    {
+      "address": [
+        "172.19.0.1/30"
+      ],
+      "auto_route": true,
+      "dns_mode": "hijack",
+      "mtu": 1500,
+      "route_exclude_address": [
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",
+        "fc00::/7",
+        "fe80::/10"
+      ],
+      "strict_route": true,
+      "tag": "tun-in",
+      "type": "tun"
+    }
+  ],
+  "log": {
+    "level": "info",
+    "timestamp": true
+  },
+  "outbounds": [
+    {
+      "domain_resolver": "dns-remote",
+      "flow": "xtls-rprx-vision",
+      "server": "203.0.113.10",
+      "server_port": 443,
+      "tag": "proxy",
+      "tls": {
+        "enabled": true,
+        "reality": {
+          "enabled": true,
+          "public_key": "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
+          "short_id": "ab12"
+        },
+        "server_name": "www.microsoft.com",
+        "utls": {
+          "enabled": true,
+          "fingerprint": "chrome"
+        }
+      },
+      "type": "vless",
+      "uuid": "b831381d-6324-4d53-ad4f-8cda48b30811"
+    },
+    {
+      "domain_resolver": "dns-local",
+      "tag": "direct",
+      "type": "direct"
+    }
+  ],
+  "route": {
+    "auto_detect_interface": true,
+    "default_domain_resolver": "dns-remote",
+    "final": "proxy",
+    "rules": [
+      {
+        "action": "route",
+        "ip_cidr": [
+          "10.0.0.0/8"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "action": "route",
+        "ip_cidr": [
+          "172.16.0.0/12"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "action": "route",
+        "ip_cidr": [
+          "192.168.0.0/16"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "action": "route",
+        "ip_cidr": [
+          "169.254.0.0/16"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "action": "route",
+        "ip_cidr": [
+          "127.0.0.0/8"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "action": "route",
+        "domain_suffix": [
+          ".ru"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "action": "route",
+        "domain_suffix": [
+          ".su"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "action": "route",
+        "domain_suffix": [
+          ".xn--p1ai"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "action": "route",
+        "domain_suffix": [
+          ".by"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "action": "route",
+        "domain_suffix": [
+          ".kz"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "action": "route",
+        "domain": [
+          "example.com"
+        ],
+        "outbound": "proxy"
+      },
+      {
+        "action": "reject",
+        "domain_suffix": [
+          ".doubleclick.net"
+        ]
+      },
+      {
+        "action": "route",
+        "outbound": "direct",
+        "port": [
+          8080
+        ]
+      }
+    ]
+  }
+}

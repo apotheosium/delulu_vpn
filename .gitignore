@@ -1,0 +1,10 @@
+/target
+**/target
+node_modules/
+dist/
+/resources/bin/sing-box
+/resources/bin/sing-box-*
+*.log
+*.sqlite
+*.sqlite-journal
+.DS_Store
