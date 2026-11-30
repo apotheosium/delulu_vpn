@@ -11,7 +11,10 @@ import {
   type Profile,
   type Rule,
 } from "../lib/api";
-import { actionLabel, matchTypeLabel, t } from "../i18n";
+import { actionLabel, matchTypeLabel, matchTypeShort, t } from "../i18n";
+import { Switch } from "./Switch";
+import { Confirm } from "./Confirm";
+import { IconDown, IconTrash, IconUp } from "../icons";
 
 interface Props {
   profiles: Profile[];
@@ -44,6 +47,7 @@ export function Rules({ profiles, activeId, onError }: Props) {
   const [testResult, setTestResult] = useState<Rule | null | undefined>(
     undefined,
   );
+  const [pendingDelete, setPendingDelete] = useState<Rule | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -101,11 +105,10 @@ export function Rules({ profiles, activeId, onError }: Props) {
   };
 
   const remove = async (rule: Rule) => {
-    if (!window.confirm(t("rules.delete.confirm", { value: rule.match_value })))
-      return;
     onError(null);
     try {
       await deleteRule(rule.id);
+      setPendingDelete(null);
       await reload();
     } catch (error) {
       onError(errorText(error));
@@ -142,11 +145,7 @@ export function Rules({ profiles, activeId, onError }: Props) {
     onError(null);
     try {
       setTestResult(
-        await testRule(
-          testDomain.trim(),
-          testProcess.trim() || null,
-          scope,
-        ),
+        await testRule(testDomain.trim(), testProcess.trim() || null, scope),
       );
     } catch (error) {
       setTestResult(undefined);
@@ -155,83 +154,185 @@ export function Rules({ profiles, activeId, onError }: Props) {
   };
 
   return (
-    <section className="panel" aria-labelledby="rules-title">
-      <h2 id="rules-title">{t("rules.title")}</h2>
-      <p className="muted small">{t("rules.intro")}</p>
-      <p className="muted small">{t("rules.scope.priority")}</p>
+    <div className="page">
+      <header className="page-head">
+        <div>
+          <h1>{t("rules.title")}</h1>
+          <p>{t("rules.subtitle")}</p>
+        </div>
+      </header>
 
-      <div
-        className="scope-switch"
-        role="group"
-        aria-label={t("rules.scope.aria")}
-      >
-        <button
-          type="button"
-          className={`scope-chip ${scope === null ? "scope-chip-active" : ""}`}
-          onClick={() => setScope(null)}
-          aria-pressed={scope === null}
+      <div className="toolbar">
+        <div
+          className="segmented"
+          role="group"
+          aria-label={t("rules.scope.aria")}
         >
-          {t("rules.scope.global")}
-        </button>
-        {profiles.map((profile) => (
           <button
-            key={profile.id}
             type="button"
-            className={`scope-chip ${
-              scope === profile.id ? "scope-chip-active" : ""
-            } ${profile.id === activeId ? "scope-chip-active-profile" : ""}`}
-            onClick={() => setScope(profile.id)}
-            aria-pressed={scope === profile.id}
-            title={
-              profile.id === activeId
-                ? t("dashboard.profiles.active")
-                : undefined
-            }
+            className={scope === null ? "segment-active" : ""}
+            onClick={() => setScope(null)}
+            aria-pressed={scope === null}
           >
-            {profile.name}
+            {t("rules.scope.global")}
           </button>
-        ))}
+          {profiles.map((profile) => (
+            <button
+              key={profile.id}
+              type="button"
+              className={scope === profile.id ? "segment-active" : ""}
+              onClick={() => setScope(profile.id)}
+              aria-pressed={scope === profile.id}
+              title={
+                profile.id === activeId
+                  ? t("dashboard.profiles.active")
+                  : undefined
+              }
+            >
+              {profile.id === activeId ? (
+                <span className="segment-dot" aria-hidden="true" />
+              ) : null}
+              {profile.name}
+            </button>
+          ))}
+        </div>
+        <span className="toolbar-note">{t("rules.scope.priority")}</span>
       </div>
 
-      {loading ? <p className="muted">{t("rules.loading")}</p> : null}
+      <section className="card list" aria-busy={loading}>
+        {loading ? (
+          <p className="empty-text padded">{t("rules.loading")}</p>
+        ) : rules.length === 0 ? (
+          <div className="empty">
+            <p className="empty-title">{t("rules.empty.title")}</p>
+            <p className="empty-text">{t("rules.empty.text")}</p>
+          </div>
+        ) : (
+          <ul className="rule-list">
+            {rules.map((rule, index) => (
+              <li
+                key={rule.id}
+                className={`rule-row ${rule.enabled ? "" : "rule-row-off"}`}
+              >
+                <Switch
+                  checked={rule.enabled}
+                  onChange={(enabled) => void patch(rule, { enabled })}
+                  label={t("rules.enable.aria", { value: rule.match_value })}
+                  size="small"
+                />
 
-      <ol className="rule-list">
-        {rules.map((rule, index) => (
-          <li
-            key={rule.id}
-            className={`rule ${rule.enabled ? "" : "rule-disabled"}`}
-          >
-            <input
-              type="checkbox"
-              checked={rule.enabled}
-              onChange={() => void patch(rule, { enabled: !rule.enabled })}
-              aria-label={t("rules.enable.aria", { value: rule.match_value })}
-            />
-            <div className="rule-main">
-              <div className="rule-line">
-                <span className="rule-type">
-                  {matchTypeLabel(rule.match_type)}
-                </span>
-                <code className="rule-value">{rule.match_value}</code>
-                {rule.system ? (
-                  <span className="tag">{t("rules.preset")}</span>
-                ) : null}
-                <span className="tag tag-scope">
-                  {rule.profile_id === null
-                    ? t("rules.scope.global.badge")
-                    : t("rules.scope.only", {
-                        name: profileName(rule.profile_id),
-                      })}
-                </span>
-              </div>
-              {rule.note ? <span className="muted small">{rule.note}</span> : null}
-            </div>
+                <div className="rule-body">
+                  <div className="rule-head">
+                    <span className="chip">
+                      {matchTypeShort(rule.match_type)}
+                    </span>
+                    <code className="rule-value">{rule.match_value}</code>
+                    {rule.profile_id === null ? null : (
+                      <span className="chip chip-plain">
+                        {t("rules.scope.only", {
+                          name: profileName(rule.profile_id),
+                        })}
+                      </span>
+                    )}
+                    {rule.system ? (
+                      <span className="chip chip-ghost">
+                        {t("rules.preset")}
+                      </span>
+                    ) : null}
+                  </div>
+                  {rule.note ? (
+                    <div className="rule-note">{rule.note}</div>
+                  ) : null}
+                </div>
+
+                <div className="rule-actions">
+                  <select
+                    className={`action-select action-${rule.action}`}
+                    value={rule.action}
+                    onChange={(event) =>
+                      void patch(rule, {
+                        action: event.target.value as Action,
+                      })
+                    }
+                    aria-label={t("rules.action.aria", {
+                      value: rule.match_value,
+                    })}
+                  >
+                    {ACTIONS.map((item) => (
+                      <option key={item} value={item}>
+                        {actionLabel(item)}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => void move(index, -1)}
+                    disabled={index === 0}
+                    aria-label={t("rules.moveUp.aria")}
+                  >
+                    <IconUp />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => void move(index, 1)}
+                    disabled={index === rules.length - 1}
+                    aria-label={t("rules.moveDown.aria")}
+                  >
+                    <IconDown />
+                  </button>
+                  {rule.system ? (
+                    <span className="rule-locked" aria-hidden="true" />
+                  ) : (
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-danger"
+                      onClick={() => setPendingDelete(rule)}
+                      aria-label={t("rules.delete.aria")}
+                    >
+                      <IconTrash />
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <h2 className="section-title">{t("rules.add.title")}</h2>
+      <form className="card form-card" onSubmit={add}>
+        <div className="form-row">
+          <label className="field field-sm">
+            <span>{t("rules.matchType")}</span>
             <select
-              value={rule.action}
+              value={matchType}
               onChange={(event) =>
-                void patch(rule, { action: event.target.value as Action })
+                setMatchType(event.target.value as MatchType)
               }
-              aria-label={t("rules.action.aria", { value: rule.match_value })}
+            >
+              {MATCH_TYPES.map((item) => (
+                <option key={item} value={item}>
+                  {matchTypeLabel(item)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field field-grow">
+            <span>{t("rules.value")}</span>
+            <input
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              placeholder={matchType === "ip_cidr" ? "10.0.0.0/8" : ".ru"}
+              spellCheck={false}
+            />
+          </label>
+          <label className="field field-sm">
+            <span>{t("rules.action")}</span>
+            <select
+              value={action}
+              onChange={(event) => setAction(event.target.value as Action)}
             >
               {ACTIONS.map((item) => (
                 <option key={item} value={item}>
@@ -239,121 +340,75 @@ export function Rules({ profiles, activeId, onError }: Props) {
                 </option>
               ))}
             </select>
-            <div className="rule-buttons">
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => void move(index, -1)}
-                disabled={index === 0}
-                aria-label={t("rules.moveUp.aria")}
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => void move(index, 1)}
-                disabled={index === rules.length - 1}
-                aria-label={t("rules.moveDown.aria")}
-              >
-                ↓
-              </button>
-              {rule.system ? (
-                <span className="rule-locked">{t("rules.systemLocked")}</span>
-              ) : (
-                <button
-                  type="button"
-                  className="icon-button danger"
-                  onClick={() => void remove(rule)}
-                  aria-label={t("rules.delete.aria")}
-                >
-                  ×
-                </button>
-              )}
-            </div>
-          </li>
-        ))}
-      </ol>
-
-      <form className="add-rule" onSubmit={add}>
-        <label className="field">
-          <span>{t("rules.matchType")}</span>
-          <select
-            value={matchType}
-            onChange={(event) => setMatchType(event.target.value as MatchType)}
+          </label>
+        </div>
+        <div className="form-footer">
+          <span className="note">{t("rules.add.scope", { scope: scopeLabel })}</span>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={!value.trim()}
           >
-            {MATCH_TYPES.map((item) => (
-              <option key={item} value={item}>
-                {matchTypeLabel(item)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field grow">
-          <span>{t("rules.value")}</span>
-          <input
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-            placeholder={matchType === "ip_cidr" ? "10.0.0.0/8" : ".ru"}
-            spellCheck={false}
-          />
-        </label>
-        <label className="field">
-          <span>{t("rules.action")}</span>
-          <select
-            value={action}
-            onChange={(event) => setAction(event.target.value as Action)}
-          >
-            {ACTIONS.map((item) => (
-              <option key={item} value={item}>
-                {actionLabel(item)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="submit" className="button" disabled={!value.trim()}>
-          {t("rules.add")}
-        </button>
+            {t("rules.add")}
+          </button>
+        </div>
       </form>
-      <p className="muted small">
-        {t("rules.add.scope", { scope: scopeLabel })}
-      </p>
 
-      <form className="test-rule" onSubmit={runTest}>
-        <label className="field grow">
-          <span>{t("rules.test.domain")}</span>
-          <input
-            value={testDomain}
-            onChange={(event) => setTestDomain(event.target.value)}
-            placeholder="example.ru"
-            spellCheck={false}
-          />
-        </label>
-        <label className="field">
-          <span>{t("rules.test.process")}</span>
-          <input
-            value={testProcess}
-            onChange={(event) => setTestProcess(event.target.value)}
-            placeholder="firefox"
-            spellCheck={false}
-          />
-        </label>
-        <button type="submit" className="button" disabled={!testDomain.trim()}>
-          {t("rules.test.submit")}
-        </button>
+      <h2 className="section-title">{t("rules.test.title")}</h2>
+      <form className="card form-card" onSubmit={runTest}>
+        <div className="form-row">
+          <label className="field field-grow">
+            <span>{t("rules.test.domain")}</span>
+            <input
+              value={testDomain}
+              onChange={(event) => setTestDomain(event.target.value)}
+              placeholder="example.ru"
+              spellCheck={false}
+            />
+          </label>
+          <label className="field field-sm">
+            <span>{t("rules.test.process")}</span>
+            <input
+              value={testProcess}
+              onChange={(event) => setTestProcess(event.target.value)}
+              placeholder="firefox"
+              spellCheck={false}
+            />
+          </label>
+          <button
+            type="submit"
+            className="btn"
+            disabled={!testDomain.trim()}
+          >
+            {t("rules.test.submit")}
+          </button>
+        </div>
+        {testResult === null ? (
+          <p className="note">{t("rules.test.noMatch")}</p>
+        ) : null}
+        {testResult ? (
+          <p className="test-result">
+            {t("rules.test.match")}{" "}
+            <span className="chip">{matchTypeLabel(testResult.match_type)}</span>{" "}
+            <code>{testResult.match_value}</code> →{" "}
+            <span className={`chip chip-action action-${testResult.action}`}>
+              {actionLabel(testResult.action)}
+            </span>
+          </p>
+        ) : null}
+        <p className="note">{t("rules.test.note")}</p>
       </form>
-      {testResult === null ? (
-        <p className="muted small">{t("rules.test.noMatch")}</p>
+
+      {pendingDelete ? (
+        <Confirm
+          title={t("rules.delete.title")}
+          text={t("rules.delete.confirm", { value: pendingDelete.match_value })}
+          danger
+          confirmLabel={t("dialog.delete")}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => void remove(pendingDelete)}
+        />
       ) : null}
-      {testResult ? (
-        <p className="small">
-          {t("rules.test.match")}{" "}
-          <code>{matchTypeLabel(testResult.match_type)}</code>{" "}
-          <code>{testResult.match_value}</code> →{" "}
-          <strong>{actionLabel(testResult.action)}</strong>
-        </p>
-      ) : null}
-      <p className="muted small">{t("rules.test.note")}</p>
-    </section>
+    </div>
   );
 }

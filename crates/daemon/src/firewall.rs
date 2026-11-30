@@ -40,6 +40,12 @@ pub fn kill_switch_ruleset(allowed: &[String], tun_interface: &str) -> String {
     script.push_str("\tchain output {\n");
     script.push_str("\t\ttype filter hook output priority 0; policy accept;\n");
     script.push_str("\t\toifname \"lo\" accept\n");
+    // sing-box marks every socket it creates (0x80000/0xff0000) so its own
+    // outbound traffic skips the policy route back into the tunnel. Allowing
+    // that mark lets `direct` rules and the local DNS resolver work without
+    // opening the firewall to the internet: only a process with
+    // CAP_NET_ADMIN can set the mark, and that is the daemon's child.
+    script.push_str("\t\tmeta mark 0x80000/0xff0000 accept\n");
     script.push_str("\t\toifname \"");
     script.push_str(tun_interface);
     script.push_str("\" accept\n");
@@ -146,6 +152,9 @@ mod tests {
         assert!(rules.contains("oifname \"lo\" accept"));
         assert!(rules.contains("oifname \"delulu0\" accept"));
         assert!(rules.contains("ct state established,related accept"));
+        // sing-box's own sockets must survive, otherwise `direct` rules and
+        // the local resolver are dropped by the kill switch.
+        assert!(rules.contains("meta mark 0x80000/0xff0000 accept"));
         assert!(rules.contains("ip daddr 127.0.0.53 accept"));
         assert!(rules.contains("udp dport { 67, 68 } accept"));
         assert!(rules.contains("ip daddr 203.0.113.7 accept"));

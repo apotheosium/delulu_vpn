@@ -38,6 +38,7 @@ pub fn run() {
             commands::test_rule,
             commands::get_settings,
             commands::save_settings,
+            commands::logs,
         ])
         .run(tauri::generate_context!());
 

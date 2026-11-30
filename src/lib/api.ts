@@ -151,6 +151,10 @@ export const onAppError = (
 ): Promise<UnlistenFn> =>
   listen<string>("app-error", (event) => handler(event.payload));
 
+/** Recent daemon log lines, oldest first. */
+export const logs = (limit = 300): Promise<string[]> =>
+  invoke<string[]>("logs", { limit });
+
 /** Turn an unknown rejection from `invoke` into a user-facing line. */
 export function humanizeError(error: unknown): string {
   const raw =

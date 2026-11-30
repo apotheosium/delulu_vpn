@@ -21,6 +21,11 @@ const dictionaries: Record<Lang, Record<string, string>> = {
     "app.footer": "демон: {state} · конфигурация создаётся локально, секреты хранятся в keyring",
     "app.footer.unknown": "неизвестно",
 
+    // Диалоги
+    "dialog.cancel": "Отмена",
+    "dialog.save": "Сохранить",
+    "dialog.delete": "Удалить",
+
     // Ошибки
     "error.prefix": "Ошибка: {message}",
     "error.unexpected": "Непредвиденная ошибка",
@@ -49,9 +54,20 @@ const dictionaries: Record<Lang, Record<string, string>> = {
     "matchType.port": "Порт",
     "matchType.process": "Имя процесса",
     "matchType.rule_set": "Набор правил",
+    "matchShort.domain": "домен",
+    "matchShort.suffix": "суффикс",
+    "matchShort.keyword": "ключевое слово",
+    "matchShort.regex": "regex",
+    "matchShort.ip_cidr": "CIDR",
+    "matchShort.port": "порт",
+    "matchShort.process": "процесс",
+    "matchShort.rule_set": "набор",
 
     // Подключение
     "dashboard.title": "Подключение",
+    "dashboard.subtitle": "Весь трафик идёт через ваш сервер, кроме исключений в правилах",
+    "dashboard.ready.hint": "Нажмите, чтобы весь трафик пошёл через выбранный профиль",
+    "dashboard.connected.hint": "Трафик защищён. Исключения задаются в разделе «Правила»",
     "dashboard.pid": "pid {pid}",
     "dashboard.since": " · с {time}",
     "dashboard.connect.aria": "Подключиться к VPN",
@@ -68,19 +84,23 @@ const dictionaries: Record<Lang, Record<string, string>> = {
     "dashboard.noProfiles": "Профилей пока нет",
     "dashboard.profiles.title": "Профили",
     "dashboard.profiles.hint": "Нажмите на профиль, чтобы сделать его активным",
-    "dashboard.profiles.empty": "Профилей пока нет. Добавьте первый по ссылке выше.",
+    "dashboard.profiles.empty.title": "Профилей пока нет",
+    "dashboard.profiles.empty.text": "Вставьте ссылку vless:// в поле ниже — профиль появится в списке.",
+    "dashboard.import.toggle": "Добавить профиль",
+    "dashboard.import.cancel": "Отмена",
     "dashboard.profiles.active": "активен",
     "dashboard.profiles.rename.title": "Переименовать",
     "dashboard.profiles.rename.aria": "Переименовать профиль {name}",
     "dashboard.profiles.rename.prompt": "Новое имя профиля «{name}»:",
     "dashboard.profiles.delete.title": "Удалить",
+    "dashboard.profiles.delete.dialog": "Удалить профиль?",
     "dashboard.profiles.delete.aria": "Удалить профиль {name}",
     "dashboard.profiles.delete.confirm":
       "Удалить профиль «{name}»? Его правила также будут удалены.",
     "dashboard.killSwitch": "Блокировка при обрыве (kill switch)",
     "dashboard.killSwitch.hint": "Блокировать трафик при обрыве туннеля (nftables)",
     "dashboard.profile.meta": "SNI {sni} · ключ Reality {key}… · транспорт tcp",
-    "dashboard.import.label": "Добавить профиль по ссылке vless://",
+    "dashboard.import.label": "Ссылка vless://",
     "dashboard.import.name": "Имя профиля (необязательно)",
     "dashboard.import.name.placeholder": "Имя из ссылки",
     "dashboard.import.submit": "Импортировать профиль",
@@ -91,7 +111,12 @@ const dictionaries: Record<Lang, Record<string, string>> = {
     "dashboard.error.noProfile": "Сначала импортируйте профиль.",
 
     // Правила
-    "rules.title": "Правила маршрутизации",
+    "rules.title": "Правила",
+    "rules.subtitle": "Что идёт через VPN, что напрямую и что блокируется",
+    "rules.empty.title": "Правил пока нет",
+    "rules.empty.text": "Добавьте правило ниже или выберите другой профиль.",
+    "rules.add.title": "Новое правило",
+    "rules.test.title": "Проверка домена",
     "rules.intro":
       "Проверяются сверху вниз, срабатывает первое совпадение. Встроенные наборы можно отключить, но нельзя удалить.",
     "rules.scope.priority":
@@ -111,7 +136,8 @@ const dictionaries: Record<Lang, Record<string, string>> = {
     "rules.moveDown.aria": "Переместить правило вниз",
     "rules.delete.aria": "Удалить правило",
     "rules.delete.preset": "Встроенные правила нельзя удалить",
-    "rules.delete.confirm": "Удалить правило «{value}»?",
+    "rules.delete.title": "Удалить правило?",
+    "rules.delete.confirm": "Правило «{value}» будет удалено без возможности отмены.",
     "rules.matchType": "Тип совпадения",
     "rules.value": "Значение",
     "rules.action": "Действие",
@@ -126,6 +152,17 @@ const dictionaries: Record<Lang, Record<string, string>> = {
 
     // Настройки
     "settings.title": "Настройки",
+    "settings.subtitle": "Параметры туннеля, DNS и журналирования",
+    "settings.group.connection": "Подключение",
+    "settings.group.dns": "DNS",
+    "settings.group.logs": "Журналирование",
+    "settings.group.api": "Clash API",
+    "settings.defaultAction.hint": "Куда идёт трафик, не попавший ни под одно правило",
+    "settings.tunMtu.hint": "Размер пакета в туннеле; 1500 подходит почти всегда",
+    "settings.dns.remote.hint": "Резолвер для доменов, которые идут через VPN",
+    "settings.dns.local.hint": "Резолвер для доменов, которые идут напрямую",
+    "settings.logLevel.hint": "Подробность журнала sing-box",
+    "settings.clashPort.hint": "Локальный порт API статистики (только 127.0.0.1)",
     "settings.loading": "Загрузка настроек…",
     "settings.defaultAction": "Действие по умолчанию",
     "settings.logLevel": "Уровень логирования",
@@ -142,14 +179,25 @@ const dictionaries: Record<Lang, Record<string, string>> = {
     "settings.killSwitch.hint":
       "По умолчанию для новых подключений; правила nftables предотвращают утечки",
     "settings.saving": "Сохранение…",
-    "settings.save": "Сохранить настройки",
+    "settings.save": "Сохранить",
     "settings.saved": "Сохранено",
 
     // Журнал
     "logs.title": "Журнал",
-    "logs.soon": "Живые логи sing-box и история соединений появятся в M2.",
-    "logs.command.before": "Пока смотрите журнал демона:",
-    "logs.command.after": ".",
+    "logs.subtitle": "События туннеля и sing-box",
+    "logs.soon": "Живые логи появятся в следующей версии",
+    "logs.refresh": "Обновить",
+    "logs.auto": "Автообновление",
+    "logs.count": "строк: {count}",
+    "logs.filter.aria": "Фильтр по уровню",
+    "logs.filter.all": "Все",
+    "logs.filter.info": "INFO",
+    "logs.filter.warn": "WARN",
+    "logs.filter.error": "ERROR",
+    "logs.loading": "Читаю журнал…",
+    "logs.empty.title": "Записей нет",
+    "logs.empty.text": "Демон пока ничего не записал. Подключитесь, чтобы увидеть события.",
+
   },
   en: {},
 };
@@ -216,4 +264,10 @@ const MATCH_TYPE_KEYS: Record<string, string> = {
 export function matchTypeLabel(matchType: string): string {
   const key = MATCH_TYPE_KEYS[matchType];
   return key ? t(key) : matchType;
+}
+
+/** Compact label for chips and tables. */
+export function matchTypeShort(matchType: string): string {
+  const key = MATCH_TYPE_KEYS[matchType];
+  return key ? t(key.replace("matchType.", "matchShort.")) : matchType;
 }

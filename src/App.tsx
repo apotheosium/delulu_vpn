@@ -17,14 +17,21 @@ import { Rules } from "./components/Rules";
 import { Settings } from "./components/Settings";
 import { Logs } from "./components/Logs";
 import { stateLabel, t } from "./i18n";
+import {
+  IconClose,
+  IconDashboard,
+  IconLogs,
+  IconRules,
+  IconSettings,
+} from "./icons";
 
 type Tab = "dashboard" | "rules" | "settings" | "logs";
 
-const TABS: Array<{ id: Tab; labelKey: string }> = [
-  { id: "dashboard", labelKey: "app.tab.dashboard" },
-  { id: "rules", labelKey: "app.tab.rules" },
-  { id: "settings", labelKey: "app.tab.settings" },
-  { id: "logs", labelKey: "app.tab.logs" },
+const TABS: Array<{ id: Tab; labelKey: string; icon: typeof IconDashboard }> = [
+  { id: "dashboard", labelKey: "app.tab.dashboard", icon: IconDashboard },
+  { id: "rules", labelKey: "app.tab.rules", icon: IconRules },
+  { id: "settings", labelKey: "app.tab.settings", icon: IconSettings },
+  { id: "logs", labelKey: "app.tab.logs", icon: IconLogs },
 ];
 
 export default function App() {
@@ -90,43 +97,57 @@ export default function App() {
     };
   }, [refresh]);
 
+  const state = status?.state ?? "disconnected";
+
   return (
-    <div className="app">
-      <header className="app-header">
+    <div className="shell">
+      <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true" />
-          <span>delulu VPN</span>
+          <span className="brand-mark" aria-hidden="true">
+            d
+          </span>
+          <span className="brand-name">delulu VPN</span>
         </div>
-        <nav className="tabs" aria-label={t("app.nav.aria")}>
-          {TABS.map((item) => (
+
+        <nav className="nav" aria-label={t("app.nav.aria")}>
+          {TABS.map(({ id, labelKey, icon: Icon }) => (
             <button
-              key={item.id}
+              key={id}
               type="button"
-              className={`tab ${tab === item.id ? "tab-active" : ""}`}
-              onClick={() => setTab(item.id)}
-              aria-current={tab === item.id ? "page" : undefined}
+              className={`nav-item ${tab === id ? "nav-item-active" : ""}`}
+              onClick={() => setTab(id)}
+              aria-current={tab === id ? "page" : undefined}
             >
-              {t(item.labelKey)}
+              <Icon />
+              <span>{t(labelKey)}</span>
             </button>
           ))}
         </nav>
-      </header>
 
-      {error ? (
-        <div className="error-banner" role="alert">
-          <span>{error}</span>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={() => setError(null)}
-            aria-label={t("app.error.dismiss")}
-          >
-            ×
-          </button>
+        <div className="sidebar-foot">
+          <div className="sidebar-status">
+            <span className={`dot dot-${state}`} aria-hidden="true" />
+            <span>{stateLabel(state)}</span>
+          </div>
+          <span className="sidebar-version">версия 0.1.0</span>
         </div>
-      ) : null}
+      </aside>
 
-      <main className="content">
+      <div className="main">
+        {error ? (
+          <div className="alert" role="alert">
+            <span className="alert-text">{error}</span>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setError(null)}
+              aria-label={t("app.error.dismiss")}
+            >
+              <IconClose />
+            </button>
+          </div>
+        ) : null}
+
         {tab === "dashboard" ? (
           <Dashboard
             status={status}
@@ -143,13 +164,7 @@ export default function App() {
         ) : null}
         {tab === "settings" ? <Settings onError={setError} /> : null}
         {tab === "logs" ? <Logs /> : null}
-      </main>
-
-      <footer className="app-footer muted small">
-        {t("app.footer", {
-          state: stateLabel(status ? status.state : t("app.footer.unknown")),
-        })}
-      </footer>
+      </div>
     </div>
   );
 }

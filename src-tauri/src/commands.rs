@@ -765,6 +765,69 @@ pub fn save_settings(
     })
 }
 
+// ---------------------------------------------------------------------------
+// Logs
+// ---------------------------------------------------------------------------
+
+/// Recent daemon log lines, oldest first.
+///
+/// The journal of `delulu-vpnd` is readable by ordinary users, so the UI can
+/// show the real tunnel log without root and without a new D-Bus method.
+#[tauri::command]
+pub async fn logs(limit: Option<usize>) -> Result<Vec<String>, String> {
+    let limit = limit.unwrap_or(300).clamp(20, 2000);
+    tauri::async_runtime::spawn_blocking(move || read_journal(limit))
+        .await
+        .map_err(|err| format!("не удалось дождаться журнала: {err}"))?
+}
+
+fn read_journal(limit: usize) -> Result<Vec<String>, String> {
+    let output = std::process::Command::new("journalctl")
+        .args([
+            "-u",
+            "delulu-vpnd",
+            "-n",
+            &limit.to_string(),
+            "-o",
+            "cat",
+            "-q",
+            "--no-pager",
+        ])
+        .output()
+        .map_err(|err| format!("journalctl недоступен: {err}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("не удалось прочитать журнал: {}", stderr.trim()));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    Ok(text
+        .lines()
+        .map(strip_ansi)
+        .map(|line| line.trim_end().to_string())
+        .filter(|line| !line.is_empty())
+        .collect())
+}
+
+/// Drop the ANSI colour escapes sing-box writes into the journal.
+fn strip_ansi(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\u{1b}' {
+            out.push(ch);
+            continue;
+        }
+        if chars.next() == Some('[') {
+            for next in chars.by_ref() {
+                if ('@'..='~').contains(&next) {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -955,6 +1018,13 @@ mod tests {
         assert_eq!(active_profile_id(&store), None);
 
         assert!(crate::state::set_active_profile(&store, Some("missing")).is_err());
+    }
+
+    #[test]
+    fn ansi_escapes_are_stripped() {
+        let line = "\u{1b}[36mINFO\u{1b}[0m [\u{1b}[38;5;81m42\u{1b}[0m 0ms] ok";
+        assert_eq!(strip_ansi(line), "INFO [42 0ms] ok");
+        assert_eq!(strip_ansi("plain"), "plain");
     }
 
     #[test]
