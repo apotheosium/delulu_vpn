@@ -4,6 +4,32 @@
 и позволяет управлять маршрутизацией: какие домены и приложения идут через VPN,
 какие напрямую, а какие блокируются.
 
+## 0. Текущий статус
+
+| Что | Состояние |
+|---|---|
+| Сервер | Xray 26.11.9, VLESS+Reality, TCP **8443** (443 занят Caddy бота), dest `www.microsoft.com` |
+| Клиентский туннель | проверен: TUN `delulu0`, exit IP NL, DNS-сплит, kill switch, `Disconnect` |
+| `crates/core` | готово: модели, парсер `vless://`, генератор sing-box 1.14, SQLite-хранилище |
+| `crates/daemon` | готово: D-Bus, polkit, supervisor, nftables kill switch, systemd unit |
+| `crates/cli` | готово: конфиг из ссылки, `sing-box check` |
+| `src-tauri` + React | M0-интерфейс: подключение, импорт ссылки, правила, настройки |
+| Упаковка `.deb` | не начата (M3) |
+| Тесты | 37 юнит/golden, `sing-box check` на golden-конфигах, CI |
+
+Отклонения от первоначального плана, принятые по факту:
+
+1. **DNS** — не нужен отдельный резолвер на 127.0.0.1:53 и правила `hijack-dns`:
+   sing-box 1.14 с `tun.dns_mode = "hijack"` сам прописывает DNS на интерфейс
+   (`delulu0` → 172.19.0.2) и перехватывает 53-й порт.
+2. **Блокировка** — не outbound `block` (legacy), а route action `reject`.
+3. **Clash API** — слушает `127.0.0.1:<port>` с секретом из БД; unix-socket в
+   документации sing-box не заявлен.
+4. **Kill switch** обязан разрешать `oifname "delulu0"`, локальные сети,
+   `100.64.0.0/10` (Tailscale/CGNAT) и явный локальный DNS — иначе рвётся либо
+   сам туннель, либо локальная сеть.
+5. **Имя TUN зафиксировано** (`delulu0`): firewall ссылается на него по имени.
+
 ## 1. Цели и границы
 
 ### Цели
@@ -199,23 +225,29 @@ events(id INTEGER PK, ts INT, kind TEXT, payload TEXT)  -- только лока
 | port | `port` |
 | process | `process_name` |
 | rule_set | `rule_set` |
-| action proxy | `outbound: "proxy"` |
-| action direct | `outbound: "direct"` |
+| action proxy | `action: "route", outbound: "proxy"` |
+| action direct | `action: "route", outbound: "direct"` |
 | action block | `action: "reject"` |
 
 ## 6. DNS и доменные правила
 
-- sing-box DNS-модуль слушает 127.0.0.1:53 через TUN, перехватывает запросы.
+- sing-box 1.14 сам настраивает DNS на TUN-интерфейсе: `tun.dns_mode = "hijack"`
+  прописывает адрес резолвера на `delulu0` (172.19.0.2) через systemd-resolved и
+  перехватывает 53-й порт. Отдельный слушатель :53 не нужен.
 - Два резолвера:
-  - `dns-direct` — системный/ISP DNS (или 77.88.8.8) для доменов из правила `ru-direct`;
-  - `dns-proxy` — DoH `https://1.1.1.1/dns-query` через outbound `proxy`.
-- `domain_resolver` у outbound direct — локальный DNS, у proxy — прокси-DNS.
-- Правила для DNS строятся из тех же пользовательских правил (зеркалирование).
+  - `dns-local` — системный резолвер (или заданный в настройках, например 77.88.8.8)
+    для доменов из правил `direct`;
+  - `dns-remote` — DoH `https://1.1.1.1/dns-query` через outbound `proxy`
+    (`detour: "proxy"`).
+- `route.default_domain_resolver = dns-remote`, у outbound `direct` —
+  `domain_resolver = dns-local`.
+- Правила для DNS строятся из тех же пользовательских правил (зеркалирование:
+  `direct` → `dns-local`, `block` → DNS action `reject`).
 - Известное ограничение: DoH/DoT/ECH внутри приложений обходит доменные правила.
   В UI — предупреждение и подсказка «добавьте process-правило или заблокируйте
   встроенный DoH у приложения».
-- IPv6: по умолчанию `strategy: prefer_ipv4` + опция «отключить IPv6 в туннеле»,
-  чтобы не было утечек.
+- IPv6: по умолчанию `strategy: ipv4_only`, TUN без IPv6-адреса; опция включает
+  IPv6 и `prefer_ipv4`.
 
 ## 7. Привилегии и безопасность
 
@@ -235,13 +267,13 @@ events(id INTEGER PK, ts INT, kind TEXT, payload TEXT)  -- только лока
 ## 8. Этапы (M0–M4)
 
 ### M0. Скелет и вертикальный срез (5–7 дней)
-- [ ] git init, workspace Cargo, Tauri v2 + React + TS, линтеры (rustfmt, clippy, eslint, prettier).
-- [ ] `scripts/fetch-sing-box.sh`: скачивание и проверка контрольной суммы бинаря.
-- [ ] `crates/core`: модели `Profile`/`Rule`, парсер `vless://`, SQLite + миграции.
-- [ ] Генератор минимального конфига: TUN + один VLESS/Reality outbound + `default: proxy`.
-- [ ] `delulu-vpnd`: polkit, D-Bus, запуск/остановка sing-box, статус.
-- [ ] UI: окно с тумблером, статус, импорт ссылки, трей.
-- [ ] `sing-box check` в CI + smoke-тест «поднялся, Clash API отвечает».
+- [x] git init, workspace Cargo, Tauri v2 + React + TS, линтеры (rustfmt, clippy, eslint, prettier).
+- [x] `scripts/fetch-sing-box.sh`: скачивание и проверка контрольной суммы бинаря.
+- [x] `crates/core`: модели `Profile`/`Rule`, парсер `vless://`, SQLite + миграции.
+- [x] Генератор минимального конфига: TUN + один VLESS/Reality outbound + `default: proxy`.
+- [x] `delulu-vpnd`: polkit, D-Bus, запуск/остановка sing-box, статус.
+- [x] UI: окно с тумблером, статус, импорт ссылки, трей.
+- [x] `sing-box check` в CI + smoke-тест «поднялся, Clash API отвечает».
 - **Критерий готовности:** на чистой Ubuntu по ссылке подключаюсь, `curl ifconfig.me`
   показывает IP VPS, отключение возвращает прямой маршрут, утечек IPv4/IPv6 нет.
 
